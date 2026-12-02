@@ -20,9 +20,9 @@ Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：�
 
 | 值 | 方法 |
 |---|---|
-| 0 | 原生 SSDO（未更動） |
+| 0 | 原生 SSDO（未更動，預設） |
 | 1 | CORTAO：移植自 Daniel Isheden 的[參考實作](https://github.com/theagentd/CORTAO)。深度緩衝區的取樣點變成圓盤，標記它擋住的固定射線，沒被標記的比例就是可見度 |
-| 2 | CORTDO（預設）：用原生 SSDO 的解析球冠遮蔽量，CORTAO 的射線遮罩只用來修正遮蔽物彼此重疊的部分 |
+| 2 | CORTDO：用原生 SSDO 的解析球冠遮蔽量，CORTAO 的射線遮罩只用來修正遮蔽物彼此重疊的部分 |
 | 3 | 螢幕空間參考解，把穿過深度緩衝區的射線累積很多幀，除錯用 |
 
 方法 1 和 2 共用：
@@ -78,7 +78,7 @@ git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
 
 | cvar | 預設 | |
 |---|---|---|
-| `r_ssdoMethod` | 2 | 0 SSDO、1 CORTAO、2 CORTDO、3 參考解 |
+| `r_ssdoMethod` | 0 | 0 SSDO、1 CORTAO、2 CORTDO、3 參考解 |
 | `r_ssdoCTQuality` | 2 | 每像素取樣數：0 到 4 對應 8、12、16、24、32 |
 | `r_ssdoCTRadius` | 1.5 | 半徑（公尺） |
 | `r_ssdoCTMaxScreenRadius` | 0.3 | 半徑在螢幕上的上限 |

@@ -393,7 +393,6 @@ CORTDO 在 16 取樣下的變體：
 
 | cvar | 原本 | 現在 |
 |---|---|---|
-| `r_ssdoMethod` | 0（原生 SSDO） | 2（CORTDO） |
 | `r_ssdoCTAmountDirect`（新） | 共用 `r_ssdoAmountDirect` 的 2 | 1.8 |
 | `r_ssdoCTAmountReflection`（新） | 共用 `r_ssdoAmountReflection` 的 1.5 | 1.8 |
 | `r_ssdoCTDetail` | 3 | 2 |
@@ -401,11 +400,9 @@ CORTDO 在 16 取樣下的變體：
 | `r_ssdoCTPattern` | 0（自動） | 2（16x16） |
 | `r_ssdoCTTemporalFrames` | 16 | 8 |
 
-其餘不變（半徑 1.5、取樣 16、射線 32、重疊 2、背面延伸 0.5、時間累積開啟）。
+其餘不變（半徑 1.5、取樣 16、射線 32、重疊 2、背面延伸 0.5、時間累積開啟）。預設的方法仍然是 0（原生 SSDO），CORTDO 要用 `r_ssdoMethod 2` 打開。
 
 **強度分開**：對直射光和反射的遮蔽強度，方法 1 到 3 改讀自己的 `r_ssdoCTAmountDirect` 和 `r_ssdoCTAmountReflection`。原生 SSDO 的 `r_ssdoAmountDirect`（2）和 `r_ssdoAmountReflection`（1.5）維持引擎的值，只對方法 0 有作用，它的外觀不受這次調整影響。`r_ssdoAmountAmbient` 仍然共用。驗證：方法 2 下改 `r_ssdoAmountDirect` 畫面完全不變，改 `r_ssdoCTAmountDirect` 才變；方法 0 相反。
-
-`mobile.cfg` 和 `vr.cfg` 靠 `r_ssdoHalfRes=3` 省成本，那只對原生 SSDO 有效，這兩個設定檔沒有跟著改回方法 0。
 
 ### 10.13 搭配引擎的時間性抗鋸齒（2026-12-02）
 

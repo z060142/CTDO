@@ -22,9 +22,9 @@ The occlusion buffer of the native SSDO (left) and of CORTDO (right):
 
 | value | method |
 |---|---|
-| 0 | native SSDO (unchanged) |
+| 0 | native SSDO (unchanged, default) |
 | 1 | CORTAO: a port of the [reference implementation](https://github.com/theagentd/CORTAO) by Daniel Isheden. Depth buffer samples become discs that mark the rays of a fixed set they block, the visibility is the share of unmarked rays |
-| 2 | CORTDO (default): the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
+| 2 | CORTDO: the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
 | 3 | a screen space reference that accumulates rays marched through the depth buffer over many frames, for debugging |
 
 Shared by methods 1 and 2:
@@ -83,7 +83,7 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 
 | cvar | default | |
 |---|---|---|
-| `r_ssdoMethod` | 2 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
+| `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
 | `r_ssdoCTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
 | `r_ssdoCTRadius` | 1.5 | radius in meters |
 | `r_ssdoCTMaxScreenRadius` | 0.3 | limit of the radius on screen |

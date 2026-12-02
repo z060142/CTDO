@@ -1,5 +1,5 @@
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..c65984a2 100644
+index 1a546f0f..8f08fb73 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 @@ -382,6 +382,22 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
@@ -34,7 +34,7 @@ index 1a546f0f..c65984a2 100644
  	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
 -	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
 +	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular (r_ssdoMethod 0)");
-+	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 2, VF_NULL,
++	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 0, VF_NULL,
 +	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
 +	               "0 - SSDO\n"
 +	               "1 - CORTAO: circular occluders traced with a ray mask\n"
