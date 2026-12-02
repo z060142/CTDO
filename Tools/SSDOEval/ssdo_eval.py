@@ -13,6 +13,7 @@ be ray traced offline from its world position (captured from the engine).
     uv run Tools/SSDOEval/ssdo_eval.py deploy  --engine <engine dir>
     uv run Tools/SSDOEval/ssdo_eval.py run     --engine <engine dir> --name gt r_ssdoMethod=2
     uv run Tools/SSDOEval/ssdo_eval.py suite   --engine <engine dir>     (static camera)
+    uv run Tools/SSDOEval/ssdo_eval.py sweep   --engine <engine dir>     (static camera, parameters one at a time)
     uv run Tools/SSDOEval/ssdo_eval.py motion  --engine <engine dir>     (moving camera and flicker)
 
 The engine directory is a binary engine installation (bin/win_x64/GameLauncher.exe, engine/*.pak,
@@ -648,8 +649,28 @@ SUITE = [
 ]
 
 
+# Parameters whose defaults were taken over rather than measured, one at a time around the default (16 samples)
+SWEEP = []
+for boost in (0, 0.25, 0.5, 0.75, 1):
+    for method, method_name in ((1, 'ctao'), (2, 'gt')):
+        SWEEP.append(('%s_16_backface%03d' % (method_name, boost * 100),
+                      {'r_ssdoMethod': method, 'r_ssdoGTQuality': 2, 'r_ssdoGTBackfaceBoost': boost, **SPATIAL}, 30))
+for frames in (4, 8, 16, 32, 64):
+    # The exponential average needs a few window lengths to settle
+    SWEEP.append(('gt_16_temporal%02d' % frames,
+                  {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, 'r_ssdoGTTemporalFrames': frames, **TEMPORAL}, max(90, 6 * frames)))
+
+
 def cmd_suite(args):
-    selected = [case for case in SUITE if not args.only or case[0] in args.only]
+    run_static(args, SUITE, 'results.md')
+
+
+def cmd_sweep(args):
+    run_static(args, SWEEP, 'results_sweep.md')
+
+
+def run_static(args, cases, report_name):
+    selected = [case for case in cases if not args.only or case[0] in args.only]
     extra = parse_cvars(args.cvars)
 
     srgb = calibrate(args.engine, args.out)
@@ -664,7 +685,7 @@ def cmd_suite(args):
 
     report = '\nStatic camera, against the geometric truth (ray traced boxes, radius %g m):\n\n%s\n' % (RADIUS, format_table(rows))
     print(report)
-    open(os.path.join(args.out, 'results.md'), 'w').write(report)
+    open(os.path.join(args.out, report_name), 'w').write(report)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -854,6 +875,7 @@ def main():
     p.set_defaults(func=cmd_run)
 
     for name, func, text in (('suite', cmd_suite, 'static camera: compute the truth, capture all methods and print the error table'),
+                             ('sweep', cmd_sweep, 'static camera: back face boost and length of the temporal accumulation, one value at a time'),
                              ('motion', cmd_motion, 'moving camera and flicker of the temporal accumulation')):
         p = sub.add_parser(name, help=text)
         add_engine(p)

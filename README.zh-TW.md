@@ -83,7 +83,7 @@ git apply path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
 | `r_ssdoGTMaxScreenRadius` | 0.2 | 半徑在螢幕上的上限 |
 | `r_ssdoGTTemporal` | 1 | 時間累積 |
 | `r_ssdoGTTemporalFrames` | 16 | 累積長度（幀） |
-| `r_ssdoGTDetail` | 2 | 法線貼圖細節的遮蔽，只作用在 GTDO。1 是解析值，0 關閉。原生 SSDO 的效果大約相當於 3 |
+| `r_ssdoGTDetail` | 3 | 法線貼圖細節的遮蔽，只作用在 GTDO。1 是解析值，0 關閉。預設的 3 大約是原生 SSDO 顯示的程度 |
 | `r_ssdoGTOverlap` | 2 | GTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
 | `r_ssdoGTRays` | 32 | 重疊遮罩的射線數：16、32、64 |
 | `r_ssdoGTPattern` | 0 | 0 自動、1 4x4、2 16x16 |
@@ -102,6 +102,7 @@ uv run Tools/SSDOEval/check_shader.py                               # 用 fxc �
 uv run Tools/SSDOEval/ssdo_eval.py setup  --engine <二進位引擎目錄>  # 建立測試專案
 uv run Tools/SSDOEval/ssdo_eval.py deploy --engine <二進位引擎目錄>
 uv run Tools/SSDOEval/ssdo_eval.py suite  --engine <二進位引擎目錄>  # 靜態鏡頭對幾何真值
+uv run Tools/SSDOEval/ssdo_eval.py sweep  --engine <二進位引擎目錄>  # 背面延伸與時間累積長度，一次掃一個值
 uv run Tools/SSDOEval/ssdo_eval.py motion --engine <二進位引擎目錄>  # 移動鏡頭與閃爍
 ```
 

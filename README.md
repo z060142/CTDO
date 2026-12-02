@@ -88,7 +88,7 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 | `r_ssdoGTMaxScreenRadius` | 0.2 | limit of the radius on screen |
 | `r_ssdoGTTemporal` | 1 | temporal accumulation |
 | `r_ssdoGTTemporalFrames` | 16 | length of the accumulation in frames |
-| `r_ssdoGTDetail` | 2 | occlusion of normal map detail, GTDO only. 1 is the analytic amount, 0 off. The native SSDO shows about as much as 3 does |
+| `r_ssdoGTDetail` | 3 | occlusion of normal map detail, GTDO only. 1 is the analytic amount, 0 off. The default of 3 is about what the native SSDO shows |
 | `r_ssdoGTOverlap` | 2 | overlap correction of GTDO: 0 none, 1 per occluder, 2 global |
 | `r_ssdoGTRays` | 32 | rays of the overlap mask: 16, 32, 64 |
 | `r_ssdoGTPattern` | 0 | 0 automatic, 1 4x4, 2 16x16 |
@@ -107,6 +107,7 @@ uv run Tools/SSDOEval/check_shader.py                               # compiles t
 uv run Tools/SSDOEval/ssdo_eval.py setup  --engine <binary engine>  # creates the test project
 uv run Tools/SSDOEval/ssdo_eval.py deploy --engine <binary engine>
 uv run Tools/SSDOEval/ssdo_eval.py suite  --engine <binary engine>  # static camera against the geometric truth
+uv run Tools/SSDOEval/ssdo_eval.py sweep  --engine <binary engine>  # back face boost and temporal length, one value at a time
 uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving camera and flicker
 ```
 
