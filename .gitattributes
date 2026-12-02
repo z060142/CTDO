@@ -1,0 +1,4 @@
+# The patch has the line endings of the engine sources (CRLF) in its context lines and must not be converted
+*.patch -text
+*.jpg binary
+*.png binary
