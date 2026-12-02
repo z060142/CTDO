@@ -32,7 +32,8 @@ Shared by methods 1 and 2:
 - a 16x16 interleaved sampling pattern with two edge aware 4x4 filter passes, so it is free of visible noise without temporal anti aliasing
 - its own temporal accumulation, reprojected through the depth buffer, which works in the editor (where the engine has no temporal AA)
 - height map AO applies as with the native SSDO
-- occlusion of normal map detail (`r_ssdoGTDetail`): the mortar lines and scratches the native SSDO shows are kept
+
+GTDO adds occlusion of normal map detail (`r_ssdoGTDetail`): the mortar lines and scratches the native SSDO shows are kept. CTAO stays the plain port and does not have it.
 
 Everything else is untouched: the result goes into the same bent normal target and tiled shading applies it as before.
 
@@ -87,7 +88,7 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 | `r_ssdoGTMaxScreenRadius` | 0.2 | limit of the radius on screen |
 | `r_ssdoGTTemporal` | 1 | temporal accumulation |
 | `r_ssdoGTTemporalFrames` | 16 | length of the accumulation in frames |
-| `r_ssdoGTDetail` | 2 | occlusion of normal map detail. 1 is the analytic amount, 2 about what the native SSDO shows, 0 off |
+| `r_ssdoGTDetail` | 2 | occlusion of normal map detail, GTDO only. 1 is the analytic amount, 0 off. The native SSDO shows about as much as 3 does |
 | `r_ssdoGTOverlap` | 2 | overlap correction of GTDO: 0 none, 1 per occluder, 2 global |
 | `r_ssdoGTRays` | 32 | rays of the overlap mask: 16, 32, 64 |
 | `r_ssdoGTPattern` | 0 | 0 automatic, 1 4x4, 2 16x16 |

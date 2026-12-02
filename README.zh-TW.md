@@ -30,7 +30,8 @@ Ground truth directional occlusion：替換 CRYENGINE 原生 SSDO 的取樣方�
 - 16x16 交錯取樣圖樣加兩段邊緣感知的 4x4 濾波，沒有時間性抗鋸齒也看不到噪點
 - 自己的時間累積，透過深度緩衝區重投影，在編輯器裡也能用（引擎在編輯器沒有時間性 AA）
 - HMAO 和原生 SSDO 一樣會套用
-- 法線貼圖細節的遮蔽（`r_ssdoGTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留
+
+GTDO 另外有法線貼圖細節的遮蔽（`r_ssdoGTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留。CTAO 維持單純的移植，沒有這一項。
 
 其他部分沒有更動：結果寫進同一個 bent normal 目標，tiled shading 照原本的方式套用。
 
@@ -82,7 +83,7 @@ git apply path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
 | `r_ssdoGTMaxScreenRadius` | 0.2 | 半徑在螢幕上的上限 |
 | `r_ssdoGTTemporal` | 1 | 時間累積 |
 | `r_ssdoGTTemporalFrames` | 16 | 累積長度（幀） |
-| `r_ssdoGTDetail` | 2 | 法線貼圖細節的遮蔽。1 是解析值，2 接近原生 SSDO 的效果，0 關閉 |
+| `r_ssdoGTDetail` | 2 | 法線貼圖細節的遮蔽，只作用在 GTDO。1 是解析值，0 關閉。原生 SSDO 的效果大約相當於 3 |
 | `r_ssdoGTOverlap` | 2 | GTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
 | `r_ssdoGTRays` | 32 | 重疊遮罩的射線數：16、32、64 |
 | `r_ssdoGTPattern` | 0 | 0 自動、1 4x4、2 16x16 |

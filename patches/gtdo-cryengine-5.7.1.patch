@@ -1,5 +1,5 @@
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..41cb305f 100644
+index 1a546f0f..b6dcd842 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 @@ -382,6 +382,20 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
@@ -64,9 +64,9 @@ index 1a546f0f..41cb305f 100644
 +	REGISTER_CVAR3("r_ssdoGTTemporalFrames", CV_r_ssdoGTTemporalFrames, 16, VF_NULL,
 +	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
 +	REGISTER_CVAR3("r_ssdoGTDetail", CV_r_ssdoGTDetail, 2.0f, VF_NULL,
-+	               "Occlusion of the detail in normal maps for r_ssdoMethod 1 and 2: a surface whose shading normal is tilted\n"
++	               "Occlusion of the detail in normal maps for r_ssdoMethod 2: a surface whose shading normal is tilted\n"
 +	               "against the geometry sees less of the hemisphere, the geometry itself covers the rest.\n"
-+	               "1 is the analytic amount, 2 is about as strong as what the native SSDO shows, 0 turns it off");
++	               "1 is the analytic amount, 0 turns it off. The native SSDO shows about as much as 3 does");
 +	REGISTER_CVAR3("r_ssdoGTRadius", CV_r_ssdoGTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoGTMaxScreenRadius", CV_r_ssdoGTMaxScreenRadius, 0.2f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoGTBackfaceBoost", CV_r_ssdoGTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
@@ -101,7 +101,7 @@ index 44843a08..b3561f65 100644
  	static int   CV_r_CustomResMaxSize;
  	static int   CV_r_CustomResWidth;
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..64347a6c 100644
+index b30b0e9a..c9d7bb3d 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 @@ -27,7 +27,8 @@ void CScreenSpaceObscuranceStage::Update()
@@ -149,7 +149,7 @@ index b30b0e9a..64347a6c 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +194,646 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +194,647 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -576,7 +576,8 @@ index b30b0e9a..64347a6c 100644
 +	// Edge aware 4x4 box blur matching the interleaved sampling pattern.
 +	// The large pattern needs a pass with a tap spacing of 4 pixels in front of the dense one.
 +	static CCryNameR detailParamsName("CTAO_DetailParams");
-+	const float detailStrength = max(CRendererCVars::CV_r_ssdoGTDetail, 0.0f);
++	// CTAO stays the plain port of CORTAO, the normal detail term belongs to GT-SSDO only
++	const float detailStrength = (method == eMethod_GTSSDO) ? max(CRendererCVars::CV_r_ssdoGTDetail, 0.0f) : 0.0f;
 +
 +	for (int i = 0; i < numFilterPasses; ++i)
 +	{
