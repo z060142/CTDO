@@ -28,7 +28,7 @@ Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：�
 方法 1 和 2 共用：
 
 - 16x16 交錯取樣圖樣加兩段邊緣感知的 4x4 濾波，沒有時間性抗鋸齒也看不到噪點
-- 可選的自有時間累積（`r_ssdoCTTemporal`），透過深度緩衝區重投影，給沒有時間性抗鋸齒的情況用。SMAA 2TX 和 TSAA 下由引擎的抗鋸齒收斂遮蔽，它不會啟用
+- 自有的時間累積（`r_ssdoCTTemporal`），給沒有投影抖動的模式用，做法比照引擎的時間性抗鋸齒：歷史依鏡頭和移動物體的速度重投影，再依鄰域的標準差裁切。SMAA 2TX 和 TSAA 下由引擎的抗鋸齒收斂遮蔽，它會自動停用
 - HMAO 和原生 SSDO 一樣會套用
 
 CORTDO 另外有法線貼圖細節的遮蔽（`r_ssdoCTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留。CORTAO 維持單純的移植，沒有這一項。
@@ -51,7 +51,7 @@ CORTDO 另外有法線貼圖細節的遮蔽（`r_ssdoCTDetail`）：原生 SSDO 
 
 ## 套用 patch
 
-patch 改了渲染器和 shader 的六個檔案：
+patch 改了渲染器和 shader 的七個檔案：
 
 ```
 Code/CryEngine/RenderDll/Common/RendererCVars.cpp
@@ -59,6 +59,7 @@ Code/CryEngine/RenderDll/Common/RendererCVars.h
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
+Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
 Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 ```
 
@@ -81,19 +82,21 @@ git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
 | `r_ssdoCTQuality` | 2 | 每像素取樣數：0 到 4 對應 8、12、16、24、32 |
 | `r_ssdoCTRadius` | 1.5 | 半徑（公尺） |
 | `r_ssdoCTMaxScreenRadius` | 0.3 | 半徑在螢幕上的上限 |
-| `r_ssdoCTTemporal` | 0 | 自有的時間累積，SMAA 2TX 和 TSAA 下被忽略 |
+| `r_ssdoCTTemporal` | 1 | 自有的時間累積，SMAA 2TX 和 TSAA 下自動停用 |
 | `r_ssdoCTTemporalFrames` | 8 | 累積長度（幀） |
 | `r_ssdoCTDetail` | 2 | 法線貼圖細節的遮蔽，只作用在 CORTDO。1 是解析值，0 關閉，3 大約是原生 SSDO 顯示的程度 |
 | `r_ssdoCTOverlap` | 2 | CORTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
 | `r_ssdoCTRays` | 32 | 重疊遮罩的射線數：16、32、64 |
 | `r_ssdoCTPattern` | 2 | 0 自動、1 4x4、2 16x16 |
 | `r_ssdoCTBackfaceBoost` | 0.5 | 背面遮蔽物延伸的程度 |
+| `r_ssdoCTAmountDirect` | 1.8 | 方法 1 到 3 對直射光的強度 |
+| `r_ssdoCTAmountReflection` | 1.8 | 方法 1 到 3 對探針反射的強度 |
 | `r_ssdoDebug` | 0 | 1 顯示可見度、2 顯示遮蔽方向 |
 | `r_ssdoRefThickness`、`r_ssdoRefFrames` | 1.0、256 | 參考解用 |
 
-原有的 `r_ssdo`、`r_ssdoAmountAmbient`、`r_ssdoAmountDirect`、`r_ssdoAmountReflection` 對所有方法都有效。
+原有的 `r_ssdo`、`r_ssdoAmountAmbient` 對所有方法都有效。`r_ssdoAmountDirect` 和 `r_ssdoAmountReflection` 只作用在原生 SSDO，它的外觀不變；新方法用上面那兩個 cvar。
 
-預設值是在遊戲關卡裡用眼睛調出來的一組，不是量測用的那一組。patch 也改了引擎的兩個預設值：`r_ssdoAmountDirect` 從 2 改成 1.8，`r_ssdoAmountReflection` 從 1.5 改成 1.8，原生 SSDO 也共用這兩個。`Tools/SSDOEval/defaults_measured.cfg` 保存了全部原本的值，上面的數字就是用那一組量的（`r_ssdoCTDetail` 3、自動圖樣）。
+預設值是在遊戲關卡裡用眼睛調出來的一組，不是量測用的那一組。`Tools/SSDOEval/defaults_measured.cfg` 保存了原本的值，上面的數字就是用那一組量的（`r_ssdoCTDetail` 3、自動圖樣、強度同原生 SSDO）。
 
 ## 工具
 
@@ -114,9 +117,9 @@ uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://ast
 
 - 只在 DX11 執行過。DX12 和 Vulkan 能編譯，但沒有實際跑過。
 - 量測是在遊戲啟動器裡、不開抗鋸齒做的。TSAA 下關閉自有累積時，CORTAO 和 CORTDO 在某個遊戲關卡的細碎幾何上比原生 SSDO 多一點閃動，原因還沒查。
-- 時間累積只針對鏡頭運動做重投影，移動物體旁的遮蔽會延遲幾幀。
+- 時間累積會讀速度緩衝處理移動的物體，但這一點還沒量過：測試場景裡沒有會動的東西。
 - GPU 耗時還沒量。
-- `r_ssdoAmountDirect` 在遮蔽物旁對直射光的壓暗比原生 SSDO 多，因為接觸遮蔽比較強。
+- 同樣的強度下，新方法在遮蔽物旁對直射光的壓暗比原生 SSDO 多，因為接觸遮蔽比較強。
 - 低面數的曲面上，法線細節項也會算到頂點法線和面法線的差異，還沒在這類模型上檢查。
 
 ## 致謝與授權

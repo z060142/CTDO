@@ -1,8 +1,8 @@
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..19f6982a 100644
+index 1a546f0f..c65984a2 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-@@ -382,6 +382,20 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
+@@ -382,6 +382,22 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
  float CRendererCVars::CV_r_ssdoAmountDirect;
  float CRendererCVars::CV_r_ssdoAmountAmbient;
  float CRendererCVars::CV_r_ssdoAmountReflection;
@@ -18,20 +18,22 @@ index 1a546f0f..19f6982a 100644
 +float CRendererCVars::CV_r_ssdoCTRadius;
 +float CRendererCVars::CV_r_ssdoCTMaxScreenRadius;
 +float CRendererCVars::CV_r_ssdoCTBackfaceBoost;
++float CRendererCVars::CV_r_ssdoCTAmountDirect;
++float CRendererCVars::CV_r_ssdoCTAmountReflection;
 +float CRendererCVars::CV_r_ssdoRefThickness;
 +int CRendererCVars::CV_r_ssdoRefFrames;
  
  int CRendererCVars::CV_r_dof;
  int CRendererCVars::CV_r_DofMode;
-@@ -1597,9 +1611,55 @@ void CRendererCVars::InitCVars()
+@@ -1597,9 +1613,59 @@ void CRendererCVars::InitCVars()
  	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMin", CV_r_ssdoRadiusMin, 0.04f, VF_NULL, "Min clamped SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMax", CV_r_ssdoRadiusMax, 0.20f, VF_NULL, "Max clamped SSDO radius");
 -	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources");
-+	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 1.8f, VF_NULL, "Strength of occlusion applied to light sources");
++	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources (r_ssdoMethod 0)");
  	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
 -	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
-+	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.8f, VF_NULL, "Strength of occlusion applied to probe specular");
++	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular (r_ssdoMethod 0)");
 +	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 2, VF_NULL,
 +	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
 +	               "0 - SSDO\n"
@@ -63,9 +65,11 @@ index 1a546f0f..19f6982a 100644
 +	               "0 - Not at all (sum of the analytic occluders)\n"
 +	               "1 - Per occluder: only the fraction of rays not blocked by closer occluders counts\n"
 +	               "2 - Globally: the sum is scaled by blocked rays / sum of rays blocked per occluder");
-+	REGISTER_CVAR3("r_ssdoCTTemporal", CV_r_ssdoCTTemporal, 0, VF_NULL,
-+	               "Accumulates r_ssdoMethod 1 and 2 over frames, reprojected with the depth buffer. Meant for use without\n"
-+	               "temporal AA: with SMAA 2TX and TSAA the anti aliasing of the engine resolves the occlusion and this is ignored\n"
++	REGISTER_CVAR3("r_ssdoCTTemporal", CV_r_ssdoCTTemporal, 1, VF_NULL,
++	               "Accumulates r_ssdoMethod 1 and 2 over frames the way the temporal AA of the engine does: reprojected with\n"
++	               "the camera and the velocity of moving objects, the history clipped to what the current frame allows.\n"
++	               "For the modes without jitter: with SMAA 2TX and TSAA the anti aliasing of the engine resolves the\n"
++	               "occlusion itself and this turns itself off\n"
 +	               "Usage: r_ssdoCTTemporal [0/1]");
 +	REGISTER_CVAR3("r_ssdoCTTemporalFrames", CV_r_ssdoCTTemporalFrames, 8, VF_NULL,
 +	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
@@ -75,6 +79,8 @@ index 1a546f0f..19f6982a 100644
 +	               "1 is the analytic amount, 0 turns it off, 3 is about what the native SSDO shows");
 +	REGISTER_CVAR3("r_ssdoCTRadius", CV_r_ssdoCTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoCTMaxScreenRadius", CV_r_ssdoCTMaxScreenRadius, 0.3f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
++	REGISTER_CVAR3("r_ssdoCTAmountDirect", CV_r_ssdoCTAmountDirect, 1.8f, VF_NULL, "Strength of occlusion applied to light sources for r_ssdoMethod 1 to 3");
++	REGISTER_CVAR3("r_ssdoCTAmountReflection", CV_r_ssdoCTAmountReflection, 1.8f, VF_NULL, "Strength of occlusion applied to probe specular for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoCTBackfaceBoost", CV_r_ssdoCTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
 +	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL, "Assumed thickness in meters of the surfaces in the depth buffer for r_ssdoMethod 3");
 +	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
@@ -82,10 +88,10 @@ index 1a546f0f..19f6982a 100644
  	REGISTER_CVAR3("r_DepthOfField", CV_r_dof, DOF_DEFAULT_VAL, VF_NULL,
  	               "Enables depth of field.\n"
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.h b/Code/CryEngine/RenderDll/Common/RendererCVars.h
-index 44843a08..7dde9269 100644
+index 44843a08..a132479c 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.h
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.h
-@@ -588,6 +588,20 @@ public:
+@@ -588,6 +588,22 @@ public:
  	static float CV_r_ssdoAmountDirect;
  	static float CV_r_ssdoAmountAmbient;
  	static float CV_r_ssdoAmountReflection;
@@ -101,13 +107,15 @@ index 44843a08..7dde9269 100644
 +	static float CV_r_ssdoCTRadius;
 +	static float CV_r_ssdoCTMaxScreenRadius;
 +	static float CV_r_ssdoCTBackfaceBoost;
++	static float CV_r_ssdoCTAmountDirect;
++	static float CV_r_ssdoCTAmountReflection;
 +	static float CV_r_ssdoRefThickness;
 +	static int   CV_r_ssdoRefFrames;
  
  	static int   CV_r_CustomResMaxSize;
  	static int   CV_r_CustomResWidth;
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..4bf83f66 100644
+index b30b0e9a..1bca13d4 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 @@ -27,7 +27,8 @@ void CScreenSpaceObscuranceStage::Update()
@@ -155,7 +163,7 @@ index b30b0e9a..4bf83f66 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +194,654 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +194,657 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -313,8 +321,6 @@ index b30b0e9a..4bf83f66 100644
 +
 +bool CScreenSpaceObscuranceStage::PrepareTemporalResources(int width, int height)
 +{
-+	const ETEX_Format depthFormat = m_graphicsPipelineResources.m_pTexLinearDepth->GetDstFormat();
-+
 +	struct STarget
 +	{
 +		_smart_ptr<CTexture>* ppTex;
@@ -326,7 +332,6 @@ index b30b0e9a..4bf83f66 100644
 +		{ &m_pTexTemporalCurrent,    "$SsdoTemporalCurrent",  eTF_R8G8B8A8     },
 +		{ &m_pTexTemporalHistory[0], "$SsdoTemporalHistory0", eTF_R16G16B16A16 },
 +		{ &m_pTexTemporalHistory[1], "$SsdoTemporalHistory1", eTF_R16G16B16A16 },
-+		{ &m_pTexTemporalDepth,      "$SsdoTemporalDepth",    depthFormat      },
 +	};
 +
 +	bool bReady = true;
@@ -631,8 +636,9 @@ index b30b0e9a..4bf83f66 100644
 +		pass.Execute();
 +	}
 +
-+	// Temporal accumulation: blends the result with the history, reprojected through the depth of the current frame.
-+	// Occlusion belongs to the surface, so camera motion alone doesn't invalidate the history, only disocclusions do.
++	// Temporal accumulation, following the temporal anti aliasing of the engine (PostAA_PS): the history is fetched
++	// where the surface was in the previous frame, by the camera or by the velocity of a moving object, and clipped
++	// against what the neighborhood of the current frame allows before it is blended in.
 +	if (bTemporal)
 +	{
 +		const int frameID = gRenDev->GetRenderFrameID();
@@ -643,7 +649,11 @@ index b30b0e9a..4bf83f66 100644
 +		CTexture* pNewHistoryTex = m_pTexTemporalHistory[dstIndex];
 +		auto& pass = m_passTemporal[dstIndex];
 +
-+		if (pass.IsDirty(pFilteredTex->GetTextureID(), pHistoryTex->GetTextureID(), pNewHistoryTex->GetTextureID(), pTargetTex->GetTextureID(), width, height))
++		// The input of the last filter pass still carries the noise of the 4x4 pattern: its spread over a pattern
++		// block is what the history may differ by
++		CTexture* pVelocityTex = GetUtils().GetVelocityObjectRT(RenderView());
++
++		if (pass.IsDirty(pFilteredTex->GetTextureID(), pHistoryTex->GetTextureID(), pNewHistoryTex->GetTextureID(), pTargetTex->GetTextureID(), pTempTex->GetTextureID(), pVelocityTex->GetTextureID(), width, height))
 +		{
 +			static CCryNameTSCRC techTemporal("CORTAO_Temporal");
 +
@@ -657,7 +667,8 @@ index b30b0e9a..4bf83f66 100644
 +			pass.SetTexture(0, pFilteredTex);
 +			pass.SetTexture(1, pLinearDepthTex);
 +			pass.SetTexture(5, pHistoryTex);
-+			pass.SetTexture(6, m_pTexTemporalDepth);
++			pass.SetTexture(6, pTempTex);
++			pass.SetTexture(8, pVelocityTex);
 +			pass.SetTexture(7, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
 +			pass.SetSampler(2, EDefaultSamplerStates::LinearClamp);
 +		}
@@ -667,15 +678,15 @@ index b30b0e9a..4bf83f66 100644
 +		// Exponential average with the weight of a window of that many frames
 +		const float frames = float(clamp_tpl(CRendererCVars::CV_r_ssdoCTTemporalFrames, 1, 64));
 +		const float currentWeight = 2.0f / (frames + 1.0f);
-+		const float depthTolerance = 0.03f;
++
++		// Size of the box the history is clipped to, in standard deviations of the neighborhood (1 in PostAA_PS)
++		const float clipDeviations = 1.0f;
 +
 +		pass.BeginConstantUpdate();
-+		pass.SetConstant(temporalParamsName, Vec4(currentWeight, depthTolerance, bHistoryValid ? 1.0f : 0.0f, viewInfo[0].farClipPlane), eHWSC_Pixel);
++		pass.SetConstant(screenSizeName, screenSize, eHWSC_Pixel);
++		pass.SetConstant(temporalParamsName, Vec4(currentWeight, clipDeviations, bHistoryValid ? 1.0f : 0.0f, 0.0f), eHWSC_Pixel);
 +		pass.SetConstant(detailParamsName, Vec4(detailStrength, 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
 +		pass.Execute();
-+
-+		// Keep the depth for the disocclusion test of the next frame
-+		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(pLinearDepthTex->GetDevTexture(), m_pTexTemporalDepth->GetDevTexture());
 +
 +		m_temporalIndex = dstIndex;
 +		m_temporalLastFrameID = frameID;
@@ -802,7 +813,7 @@ index b30b0e9a..4bf83f66 100644
 +	// x: mode, y: ambient amount, zw: source pixels per output pixel
 +	const Vec4 debugParams(
 +		float(CRendererCVars::CV_r_ssdoDebug),
-+		CRendererCVars::CV_r_ssdoAmountAmbient,
++		GetAmounts().y,
 +		float(pSrcTex->GetWidth()) / float(pOutputTex->GetWidth()),
 +		float(pSrcTex->GetHeight()) / float(pOutputTex->GetHeight()));
 +
@@ -811,7 +822,7 @@ index b30b0e9a..4bf83f66 100644
 +	m_passDebugView.Execute();
 +}
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
-index c24b086b..00e2bafa 100644
+index c24b086b..f21d29f6 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 @@ -6,11 +6,22 @@
@@ -837,7 +848,7 @@ index c24b086b..00e2bafa 100644
  	CScreenSpaceObscuranceStage(CGraphicsPipeline& graphicsPipeline)
  		: CGraphicsPipelineStage(graphicsPipeline)
  		, m_passObscurance(&graphicsPipeline)
-@@ -18,19 +29,51 @@ public:
+@@ -18,19 +29,60 @@ public:
  		, m_passAlbedoDownsample0(&graphicsPipeline)
  		, m_passAlbedoDownsample1(&graphicsPipeline)
  		, m_passAlbedoDownsample2(&graphicsPipeline)
@@ -865,6 +876,15 @@ index c24b086b..00e2bafa 100644
 +	bool    IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
 +	bool    IsObscuring() const     { return CRendererCVars::CV_r_ssdo != 0; }
 +	EMethod GetMethod() const       { return EMethod(clamp_tpl<int>(CRendererCVars::CV_r_ssdoMethod, eMethod_SSDO, eMethod_Reference)); }
++
++	// Strength of the occlusion on direct light, probe irradiance and probe specular. The occluder methods have
++	// their own for direct light and reflections, so that tuning them leaves the look of the native SSDO alone.
++	Vec3 GetAmounts() const
++	{
++		if (GetMethod() == eMethod_SSDO)
++			return Vec3(CRendererCVars::CV_r_ssdoAmountDirect, CRendererCVars::CV_r_ssdoAmountAmbient, CRendererCVars::CV_r_ssdoAmountReflection);
++		return Vec3(CRendererCVars::CV_r_ssdoCTAmountDirect, CRendererCVars::CV_r_ssdoAmountAmbient, CRendererCVars::CV_r_ssdoCTAmountReflection);
++	}
  
  	bool IsStageActive(EShaderRenderingFlags flags) const final
  	{
@@ -892,7 +912,7 @@ index c24b086b..00e2bafa 100644
  
  private:
  	CFullscreenPass   m_passObscurance;
-@@ -39,4 +82,34 @@ private:
+@@ -39,4 +91,33 @@ private:
  	CStretchRectPass  m_passAlbedoDownsample1;
  	CStretchRectPass  m_passAlbedoDownsample2;
  	CGaussianBlurPass m_passAlbedoBlur;
@@ -916,7 +936,6 @@ index c24b086b..00e2bafa 100644
 +	// Temporal accumulation of CORTAO and CORTDO
 +	_smart_ptr<CTexture> m_pTexTemporalCurrent;     // Spatially filtered result of the current frame
 +	_smart_ptr<CTexture> m_pTexTemporalHistory[2];  // Accumulated result (ping-pong), more precise than the 8 bit output
-+	_smart_ptr<CTexture> m_pTexTemporalDepth;       // Linear depth of the previous frame, to detect disocclusions
 +	uint32               m_temporalFrame = 0;       // Drives the sampling pattern
 +	int                  m_temporalIndex = 0;
 +	int                  m_temporalLastFrameID = -100;
@@ -957,11 +976,25 @@ index 2fbfa615..04bf97b9 100644
  		}
  
  		if (GetStage<CSceneCustomStage>()->IsSelectionHighlightEnabled())
+diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
+index 439d1564..01d0018f 100644
+--- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
++++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
+@@ -191,7 +191,8 @@ void CTiledShadingStage::Execute()
+ 		m_passCullingShading.SetConstant(sunColorName, m_pRenderView->GetSunLightColor());
+ 
+ 		static CCryNameR ssdoParamsName("SSDOParams");
+-		Vec4 ssdoParams(CRenderer::CV_r_ssdoAmountDirect, CRenderer::CV_r_ssdoAmountAmbient, CRenderer::CV_r_ssdoAmountReflection, 0);
++		const Vec3 ssdoAmounts = m_graphicsPipeline.GetStage<CScreenSpaceObscuranceStage>()->GetAmounts();
++		Vec4 ssdoParams(ssdoAmounts.x, ssdoAmounts.y, ssdoAmounts.z, 0);
+ #if defined(FEATURE_SVO_GI)
+ 		if (CSvoRenderer::GetInstance()->IsActive())
+ 			ssdoParams *= CSvoRenderer::GetInstance()->GetSsaoAmount();
 diff --git a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-index e115c0de..c6510dc0 100644
+index e115c0de..b3e0dd77 100644
 --- a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 +++ b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-@@ -764,6 +764,1023 @@ technique SSDO_Filter
+@@ -764,6 +764,1109 @@ technique SSDO_Filter
    }
  }
  
@@ -997,7 +1030,7 @@ index e115c0de..c6510dc0 100644
 +float4 CORTAO_RadiusParams;     // x: world radius, y: max apparent radius coefficient, z: normal bias, w: base mip bias
 +float4 CORTAO_OccluderParams;   // x: 1 / max slope compensation, y: backface threshold, z: backface boost, w: last valid mip
 +float4 CORTAO_PatternParams;    // x: 1 for the 16x16 interleaved pattern, 0 for 4x4, y: second level stratum of the 4x4 pattern
-+float4 CORTAO_TemporalParams;   // x: weight of the current frame, y: relative depth tolerance, z: 1 if there is a history, w: far clip distance
++float4 CORTAO_TemporalParams;   // x: weight of the current frame, y: size of the clip box in deviations, z: 1 if there is a history
 +float4 CORTAO_HMAOParams;
 +float4 CORTDO_Params;         // x: overlap mode (0: none, 1: per occluder, 2: global)
 +float4 SSDORef_Params;        // x: surface thickness, y: weight of this frame in the running average
@@ -1730,10 +1763,21 @@ index e115c0de..c6510dc0 100644
 +}
 +
 +////////////////////////////////////////////////////////////////////////////////////////////////////
-+// Temporal pass: blends the filtered result of this frame with the accumulated history
++// Temporal pass: blends the filtered result of this frame with the accumulated history, the way the temporal anti
++// aliasing of the engine does it (PostAA_PS in PostAA.cfx): the history is fetched where the surface was in the
++// previous frame and clipped against what the neighborhood of the current frame allows. Nothing is compared with
++// the previous frame itself, so there is no depth to keep, and a moving object takes its occlusion along.
++//
++// Two things differ from the anti aliasing, as there is no jitter here and the input is a filtered estimate:
++// - the neighborhood is the block of the 4x4 sampling pattern in the input of the last filter pass, where the noise
++//   of the pattern is still present. Its deviation says how far the estimate of this frame can be off, which is how
++//   far the history may be away from it.
++// - the depth is not dilated for the reprojection. That keeps anti aliased silhouettes together, here it would only
++//   hand the pixels next to an edge the history of the other surface.
 +
 +Texture2D<float4>  CORTAOTemp_History   : register(t5);
-+Texture2D<float4>  CORTAOTemp_PrevDepth : register(t6);
++Texture2D<float4>  CORTAOTemp_Noisy     : register(t6);
++Texture2D<float4>  CORTAOTemp_VelObj    : register(t8);
 +SamplerState       CORTAOTemp_LinearClampSS : register(s2);  //LinearClamp
 +
 +struct pixout_cortaoTemporal
@@ -1748,6 +1792,61 @@ index e115c0de..c6510dc0 100644
 +	return mul(CV_ScreenToWorldBasis, float4((float2(pixelCoords) + 0.5) * normalizedDepth, normalizedDepth, 1.0));
 +}
 +
++// Direction and visibility. The visibility itself gets averaged rather than its encoding (the obscurance is
++// 1 - sqrt(visibility), see CORTAO_EncodeOutput), which would darken noisy areas. The history is stored this way.
++float4 CORTAO_TemporalDecode(float4 encoded)
++{
++	return float4(encoded.rgb, (1.0 - encoded.a) * (1.0 - encoded.a));
++}
++
++float4 CORTAO_TemporalEncode(float4 value)
++{
++	return float4(value.rgb, 1.0 - sqrt(saturate(value.a)));
++}
++
++// Catmull-Rom filtered history from bilinear lookups, without the 4 corner texels (FilterHistory of the temporal AA).
++// Bilinear filtering alone blurs the history a little more with every frame the camera moves.
++float4 CORTAO_FilterHistory(float2 texCoords)
++{
++	const float2 samplePos = texCoords * CORTAO_ScreenSize.xy;
++	const float2 tc1 = floor(samplePos - 0.5) + 0.5;
++	const float2 f = samplePos - tc1;
++	const float2 f2 = f * f;
++	const float2 f3 = f * f2;
++
++	const float2 w0 = -0.5 * f3 + f2 - 0.5 * f;
++	const float2 w1 = 1.5 * f3 - 2.5 * f2 + 1.0;
++	const float2 w2 = -1.5 * f3 + 2.0 * f2 + 0.5 * f;
++	const float2 w3 = 0.5 * f3 - 0.5 * f2;
++
++	const float2 w12 = w1 + w2;
++	const float2 tc0 = (tc1 - 1.0) * CORTAO_ScreenSize.zw;
++	const float2 tc3 = (tc1 + 2.0) * CORTAO_ScreenSize.zw;
++	const float2 tc12 = (tc1 + w2 / w12) * CORTAO_ScreenSize.zw;
++
++	const float weightT = w12.x * w0.y;
++	const float weightL = w0.x * w12.y;
++	const float weightC = w12.x * w12.y;
++	const float weightR = w3.x * w12.y;
++	const float weightB = w12.x * w3.y;
++
++	float4 filtered = CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, float2(tc12.x, tc0.y), 0) * weightT;
++	filtered += CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, float2(tc0.x, tc12.y), 0) * weightL;
++	filtered += CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, float2(tc12.x, tc12.y), 0) * weightC;
++	filtered += CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, float2(tc3.x, tc12.y), 0) * weightR;
++	filtered += CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, float2(tc12.x, tc3.y), 0) * weightB;
++
++	return saturate(filtered / (weightT + weightL + weightC + weightR + weightB));
++}
++
++// How far the history has to move towards the current value to get inside of the box around it, as a fraction of
++// the way (ClipHistory of the temporal AA, for a box that is centered at the current value)
++float CORTAO_ClipHistory(float4 history, float4 current, float4 extents)
++{
++	const float4 fraction = 1.0 - extents / max(abs(current - history), 1e-6);
++	return saturate(max(max(fraction.x, fraction.y), max(fraction.z, fraction.w)));
++}
++
 +pixout_cortaoTemporal CORTAO_Temporal_PS(vtxOut IN)
 +{
 +	pixout_cortaoTemporal OUT = (pixout_cortaoTemporal)0;
@@ -1755,36 +1854,56 @@ index e115c0de..c6510dc0 100644
 +	const int2 pixelCoords = int2(IN.WPos.xy);
 +	const float depth = CORTAOSamp_LinZ.Load(int3(pixelCoords, 0)).x;
 +
-+	float4 result = CORTAOFilt_Source.Load(int3(pixelCoords, 0));
++	float4 result = CORTAO_TemporalDecode(CORTAOFilt_Source.Load(int3(pixelCoords, 0)));
 +
 +	if (depth < 1.0 && CORTAO_TemporalParams.z > 0.5)
 +	{
-+		// Where was this surface point on screen in the previous frame? Only the camera is taken into account,
-+		// moving objects end up with the history of whatever was at that place before.
++		const float2 texCoords = (float2(pixelCoords) + 0.5) * CORTAO_ScreenSize.zw;
++
++		// Where the camera alone puts this surface point in the previous frame
 +		const float4 prevClip = mul(CV_PrevViewProjMatr, float4(CORTAO_WorldPosition(pixelCoords, depth), 1.0));
-+		const float2 prevTC = prevClip.xy / prevClip.w * float2(0.5, -0.5) + 0.5;
++		float2 prevTC = prevClip.xy / prevClip.w * float2(0.5, -0.5) + 0.5;
++		bool onScreen = prevClip.w > 0.0;
 +
-+		if (prevClip.w > 0.0 && all(prevTC > 0.0) && all(prevTC < 1.0))
++		// Objects that move write their own motion
++		const float2 objectVelocity = CORTAOTemp_VelObj.Load(int3(pixelCoords, 0)).xy;
++		if (objectVelocity.x != 0.0)
 +		{
-+			// The history only belongs to this point if the previous frame saw a surface at the same distance there
-+			const float prevDepth = CORTAOTemp_PrevDepth.SampleLevel(CORTAOTemp_LinearClampSS, prevTC, 0).x * CORTAO_TemporalParams.w;
++			prevTC = texCoords + DecodeMotionVector(objectVelocity);
++			onScreen = true;
++		}
 +
-+			if (abs(prevDepth - prevClip.w) < CORTAO_TemporalParams.y * prevClip.w)
++		if (onScreen && all(prevTC > 0.0) && all(prevTC < 1.0))
++		{
++			float4 history = CORTAO_FilterHistory(prevTC);
++
++			// Deviation over the taps of the dense pass of CORTAO_Filter_PS, before that pass removed the noise
++			float4 sum = 0;
++			float4 sumOfSquares = 0;
++
++			[unroll]
++			for (int i = 0; i < 16; i++)
 +			{
-+				const float4 history = CORTAOTemp_History.SampleLevel(CORTAOTemp_LinearClampSS, prevTC, 0);
-+
-+				// Average the visibility itself rather than its encoding, which would darken noisy areas
-+				const float currentVisibility = (1.0 - result.a) * (1.0 - result.a);
-+				const float historyVisibility = (1.0 - history.a) * (1.0 - history.a);
-+
-+				result.rgb = lerp(history.rgb, result.rgb, CORTAO_TemporalParams.x);
-+				result.a = 1.0 - sqrt(lerp(historyVisibility, currentVisibility, CORTAO_TemporalParams.x));
++				const int2 offset = int2(i & 3, i >> 2) - 1;
++				const float4 tap = CORTAO_TemporalDecode(CORTAOTemp_Noisy.Load(int3(pixelCoords + offset, 0)));
++				sum += tap;
++				sumOfSquares += tap * tap;
 +			}
++
++			const float4 mean = sum / 16.0;
++			const float4 deviation = sqrt(max(sumOfSquares / 16.0 - mean * mean, 0.0));
++
++			// The box is centered at the filtered value, which respects the edges, and at least as large as a step
++			// of the 8 bit input
++			const float4 extents = deviation * CORTAO_TemporalParams.y + 1.0 / 255.0;
++			history = lerp(history, result, CORTAO_ClipHistory(history, result, extents));
++
++			result = lerp(history, result, CORTAO_TemporalParams.x);
 +		}
 +	}
 +
 +	// The history stays free of the detail term, it would be applied again every frame otherwise
-+	OUT.Color = CORTAO_ApplyNormalDetail(result, pixelCoords);
++	OUT.Color = CORTAO_ApplyNormalDetail(CORTAO_TemporalEncode(result), pixelCoords);
 +	OUT.History = result;
 +
 +	return OUT;

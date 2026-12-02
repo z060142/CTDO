@@ -38,6 +38,7 @@ float4x4 CV_InvViewMatr;
 float3 DecodeGBufferNormal(float4 bufferA) { return normalize(bufferA.xyz * 2 - 1); }
 float3x4 CV_ScreenToWorldBasis;
 float4x4 CV_PrevViewProjMatr;
+float2 DecodeMotionVector(float2 encoded) { encoded = (encoded - 127.0 / 255.0) * 2.0; return encoded * abs(encoded); }
 """
 
 # entry point -> runtime flags that change its code
