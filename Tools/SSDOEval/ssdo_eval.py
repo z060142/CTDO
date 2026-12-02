@@ -11,7 +11,7 @@ be ray traced offline from its world position (captured from the engine).
 
     uv run Tools/SSDOEval/ssdo_eval.py setup   --engine <engine dir>
     uv run Tools/SSDOEval/ssdo_eval.py deploy  --engine <engine dir>
-    uv run Tools/SSDOEval/ssdo_eval.py run     --engine <engine dir> --name gt r_ssdoMethod=2
+    uv run Tools/SSDOEval/ssdo_eval.py run     --engine <engine dir> --name ctdo r_ssdoMethod=2
     uv run Tools/SSDOEval/ssdo_eval.py suite   --engine <engine dir>     (static camera)
     uv run Tools/SSDOEval/ssdo_eval.py sweep   --engine <engine dir>     (static camera, parameters one at a time)
     uv run Tools/SSDOEval/ssdo_eval.py motion  --engine <engine dir>     (moving camera and flicker)
@@ -59,8 +59,8 @@ BASE_CVARS = {
     'r_AntialiasingMode': 0,
     'r_ssdo': 1,
     'r_ssdoDebug': 1,
-    'r_ssdoGTRadius': RADIUS,
-    'r_ssdoGTMaxScreenRadius': 0.5,
+    'r_ssdoCTRadius': RADIUS,
+    'r_ssdoCTMaxScreenRadius': 0.5,
     # Gets merged into the output of every method except the reference
     'r_HeightMapAO': 0,
 }
@@ -628,37 +628,37 @@ def calibrate(engine, out_dir):
 # ---------------------------------------------------------------------------------------------------------------------
 # Static camera
 
-SPATIAL = {'r_ssdoGTTemporal': 0}
-TEMPORAL = {'r_ssdoGTTemporal': 1}
+SPATIAL = {'r_ssdoCTTemporal': 0}
+TEMPORAL = {'r_ssdoCTTemporal': 1}
 
 SUITE = [
     # name, cvars, frames to wait before capturing
     ('ssdo', {'r_ssdoMethod': 0, 'r_ssdoHalfRes': 0}, 30),
     # Single frame, spatial filter only
-    ('ctao_8', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 0, **SPATIAL}, 30),
-    ('ctao_16', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 2, **SPATIAL}, 30),
-    ('ctao_32', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 4, **SPATIAL}, 30),
-    ('gt_8', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 0, **SPATIAL}, 30),
-    ('gt_16', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, **SPATIAL}, 30),
-    ('gt_32', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 4, **SPATIAL}, 30),
+    ('cortao_8', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 0, **SPATIAL}, 30),
+    ('cortao_16', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 2, **SPATIAL}, 30),
+    ('cortao_32', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 4, **SPATIAL}, 30),
+    ('ctdo_8', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 0, **SPATIAL}, 30),
+    ('ctdo_16', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 2, **SPATIAL}, 30),
+    ('ctdo_32', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 4, **SPATIAL}, 30),
     # Accumulated over frames
-    ('ctao_8_temporal', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 0, **TEMPORAL}, 90),
-    ('ctao_16_temporal', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 2, **TEMPORAL}, 90),
-    ('gt_8_temporal', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 0, **TEMPORAL}, 90),
-    ('gt_16_temporal', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, **TEMPORAL}, 90),
+    ('cortao_8_temporal', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 0, **TEMPORAL}, 90),
+    ('cortao_16_temporal', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 2, **TEMPORAL}, 90),
+    ('ctdo_8_temporal', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 0, **TEMPORAL}, 90),
+    ('ctdo_16_temporal', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 2, **TEMPORAL}, 90),
 ]
 
 
 # Parameters whose defaults were taken over rather than measured, one at a time around the default (16 samples)
 SWEEP = []
 for boost in (0, 0.25, 0.5, 0.75, 1):
-    for method, method_name in ((1, 'ctao'), (2, 'gt')):
+    for method, method_name in ((1, 'cortao'), (2, 'ctdo')):
         SWEEP.append(('%s_16_backface%03d' % (method_name, boost * 100),
-                      {'r_ssdoMethod': method, 'r_ssdoGTQuality': 2, 'r_ssdoGTBackfaceBoost': boost, **SPATIAL}, 30))
+                      {'r_ssdoMethod': method, 'r_ssdoCTQuality': 2, 'r_ssdoCTBackfaceBoost': boost, **SPATIAL}, 30))
 for frames in (4, 8, 16, 32, 64):
     # The exponential average needs a few window lengths to settle
-    SWEEP.append(('gt_16_temporal%02d' % frames,
-                  {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, 'r_ssdoGTTemporalFrames': frames, **TEMPORAL}, max(90, 6 * frames)))
+    SWEEP.append(('ctdo_16_temporal%02d' % frames,
+                  {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 2, 'r_ssdoCTTemporalFrames': frames, **TEMPORAL}, max(90, 6 * frames)))
 
 
 def cmd_suite(args):
@@ -693,11 +693,11 @@ def run_static(args, cases, report_name):
 
 MOTION_CASES = [
     ('ssdo', {'r_ssdoMethod': 0, 'r_ssdoHalfRes': 0}),
-    ('ctao_16', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 2, **SPATIAL}),
-    ('gt_16', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, **SPATIAL}),
-    ('ctao_16_temporal', {'r_ssdoMethod': 1, 'r_ssdoGTQuality': 2, **TEMPORAL}),
-    ('gt_16_temporal', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 2, **TEMPORAL}),
-    ('gt_8_temporal', {'r_ssdoMethod': 2, 'r_ssdoGTQuality': 0, **TEMPORAL}),
+    ('cortao_16', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 2, **SPATIAL}),
+    ('ctdo_16', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 2, **SPATIAL}),
+    ('cortao_16_temporal', {'r_ssdoMethod': 1, 'r_ssdoCTQuality': 2, **TEMPORAL}),
+    ('ctdo_16_temporal', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 2, **TEMPORAL}),
+    ('ctdo_8_temporal', {'r_ssdoMethod': 2, 'r_ssdoCTQuality': 0, **TEMPORAL}),
 ]
 
 FRAMES_BEFORE = 3

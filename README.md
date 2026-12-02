@@ -1,20 +1,20 @@
-# GTDO for CRYENGINE 5.7.1
+# CORTDO for CRYENGINE 5.7.1
 
-Ground truth directional occlusion: a replacement for the sampling of CRYENGINE's SSDO that keeps its place in the
+Circular occluder ray-traced directional occlusion (CORTDO, CTDO for short): a replacement for the sampling of CRYENGINE's SSDO that keeps its place in the
 renderer (same buffer, same lighting code) but measures about five times closer to ray traced occlusion.
 
 This repository holds the change as a patch against CRYENGINE 5.7.1, the tools that measure it and the design notes.
 [繁體中文說明](README.zh-TW.md)
 
-![Sponza with GTDO, light propagation volumes, height map AO and TSAA](docs/images/sponza_atrium.jpg)
+![Sponza with CORTDO, light propagation volumes, height map AO and TSAA](docs/images/sponza_atrium.jpg)
 
-Left: lighting without ambient occlusion. Right: with GTDO. Both with light propagation volumes as the only indirect light.
+Left: lighting without ambient occlusion. Right: with CORTDO. Both with light propagation volumes as the only indirect light.
 
-![Without AO and with GTDO](docs/images/lit_noao_vs_gtdo.jpg)
+![Without AO and with CORTDO](docs/images/lit_noao_vs_ctdo.jpg)
 
-The occlusion buffer of the native SSDO (left) and of GTDO (right):
+The occlusion buffer of the native SSDO (left) and of CORTDO (right):
 
-![Occlusion buffers](docs/images/ao_buffer_ssdo_vs_gtdo.jpg)
+![Occlusion buffers](docs/images/ao_buffer_ssdo_vs_ctdo.jpg)
 
 ## What it is
 
@@ -23,8 +23,8 @@ The occlusion buffer of the native SSDO (left) and of GTDO (right):
 | value | method |
 |---|---|
 | 0 | native SSDO (unchanged, default) |
-| 1 | CTAO: a port of [CORTAO](https://github.com/theagentd/CORTAO) by Daniel Isheden. Depth buffer samples become discs that mark the rays of a fixed set they block, the visibility is the share of unmarked rays |
-| 2 | GTDO (called GT-SSDO in the code and notes): the analytic spherical cap amounts of the native SSDO, with the ray masks of CTAO only used to correct for occluders that overlap |
+| 1 | CORTAO: a port of the [reference implementation](https://github.com/theagentd/CORTAO) by Daniel Isheden. Depth buffer samples become discs that mark the rays of a fixed set they block, the visibility is the share of unmarked rays |
+| 2 | CORTDO: the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
 | 3 | a screen space reference that accumulates rays marched through the depth buffer over many frames, for debugging |
 
 Shared by methods 1 and 2:
@@ -33,7 +33,7 @@ Shared by methods 1 and 2:
 - its own temporal accumulation, reprojected through the depth buffer, which works in the editor (where the engine has no temporal AA)
 - height map AO applies as with the native SSDO
 
-GTDO adds occlusion of normal map detail (`r_ssdoGTDetail`): the mortar lines and scratches the native SSDO shows are kept. CTAO stays the plain port and does not have it.
+CORTDO adds occlusion of normal map detail (`r_ssdoCTDetail`): the mortar lines and scratches the native SSDO shows are kept. CORTAO stays the plain port and does not have it.
 
 Everything else is untouched: the result goes into the same bent normal target and tiled shading applies it as before.
 
@@ -44,13 +44,13 @@ Against a ray traced geometric truth (a test level of boxes, the occlusion of ev
 | method | MSE x1e4 | bias | grain x1e3 | blotch x1e3 |
 |---|---|---|---|---|
 | native SSDO | 41.73 | +0.0165 | 2.14 | 2.98 |
-| CTAO | 7.24 | +0.0009 | 1.39 | 2.19 |
-| GTDO | 8.22 | +0.0027 | 1.02 | 1.84 |
-| CTAO, temporal accumulation | 6.80 | +0.0011 | 1.53 | 2.56 |
-| GTDO, temporal accumulation | 7.60 | +0.0028 | 1.12 | 2.15 |
+| CORTAO | 7.24 | +0.0009 | 1.39 | 2.19 |
+| CORTDO | 8.22 | +0.0027 | 1.02 | 1.84 |
+| CORTAO, temporal accumulation | 6.80 | +0.0011 | 1.53 | 2.56 |
+| CORTDO, temporal accumulation | 7.60 | +0.0028 | 1.12 | 2.15 |
 
 After a camera move at 6 m/s the error is back to that of a resting camera within 4 to 8 frames.
-How this is measured, and what is not covered, is in [docs/GTSSDO-design.zh-TW.md](docs/GTSSDO-design.zh-TW.md) (Traditional Chinese).
+How this is measured, and what is not covered, is in [docs/CORTDO-design.zh-TW.md](docs/CORTDO-design.zh-TW.md) (Traditional Chinese).
 
 ## Applying the patch
 
@@ -68,8 +68,8 @@ Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 From the root of a CRYENGINE 5.7.1 source tree:
 
 ```
-git apply --check path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
-git apply path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
+git apply --check path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
+git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
 ```
 
 Then rebuild the renderer modules (`CryRenderD3D11`, `CryRenderD3D12`, `CryRenderVulkan`). No other module changes.
@@ -82,17 +82,17 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 
 | cvar | default | |
 |---|---|---|
-| `r_ssdoMethod` | 0 | 0 SSDO, 1 CTAO, 2 GTDO, 3 reference |
-| `r_ssdoGTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
-| `r_ssdoGTRadius` | 1.5 | radius in meters |
-| `r_ssdoGTMaxScreenRadius` | 0.2 | limit of the radius on screen |
-| `r_ssdoGTTemporal` | 1 | temporal accumulation |
-| `r_ssdoGTTemporalFrames` | 16 | length of the accumulation in frames |
-| `r_ssdoGTDetail` | 3 | occlusion of normal map detail, GTDO only. 1 is the analytic amount, 0 off. The default of 3 is about what the native SSDO shows |
-| `r_ssdoGTOverlap` | 2 | overlap correction of GTDO: 0 none, 1 per occluder, 2 global |
-| `r_ssdoGTRays` | 32 | rays of the overlap mask: 16, 32, 64 |
-| `r_ssdoGTPattern` | 0 | 0 automatic, 1 4x4, 2 16x16 |
-| `r_ssdoGTBackfaceBoost` | 0.5 | how much back facing occluders are extended |
+| `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
+| `r_ssdoCTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
+| `r_ssdoCTRadius` | 1.5 | radius in meters |
+| `r_ssdoCTMaxScreenRadius` | 0.2 | limit of the radius on screen |
+| `r_ssdoCTTemporal` | 1 | temporal accumulation |
+| `r_ssdoCTTemporalFrames` | 16 | length of the accumulation in frames |
+| `r_ssdoCTDetail` | 3 | occlusion of normal map detail, CORTDO only. 1 is the analytic amount, 0 off. The default of 3 is about what the native SSDO shows |
+| `r_ssdoCTOverlap` | 2 | overlap correction of CORTDO: 0 none, 1 per occluder, 2 global |
+| `r_ssdoCTRays` | 32 | rays of the overlap mask: 16, 32, 64 |
+| `r_ssdoCTPattern` | 0 | 0 automatic, 1 4x4, 2 16x16 |
+| `r_ssdoCTBackfaceBoost` | 0.5 | how much back facing occluders are extended |
 | `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction |
 | `r_ssdoRefThickness`, `r_ssdoRefFrames` | 1.0, 256 | of the reference method |
 
@@ -122,6 +122,6 @@ uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving cam
 
 ## Credits and licenses
 
-- CTAO is a port of CORTAO, Copyright (c) 2026 Daniel Isheden, MIT license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- CORTAO is a port of the CORTAO reference implementation, Copyright (c) 2026 Daniel Isheden, MIT license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The patch modifies source code of CRYENGINE and contains lines of it as context. Using it requires a CRYENGINE license and is subject to the CRYENGINE license agreement.
 - The Sponza model in the screenshots is Crytek's, from the Khronos glTF sample models. It is not part of this repository.

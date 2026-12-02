@@ -1,18 +1,18 @@
-# GTDO for CRYENGINE 5.7.1
+# CORTDO for CRYENGINE 5.7.1
 
-Ground truth directional occlusion：替換 CRYENGINE 原生 SSDO 的取樣方式。它留在渲染器原本的位置（同一個緩衝區、同一套光照程式碼），但量測結果比原生 SSDO 接近光線追蹤的遮蔽約五倍。
+Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：替換 CRYENGINE 原生 SSDO 的取樣方式。它留在渲染器原本的位置（同一個緩衝區、同一套光照程式碼），但量測結果比原生 SSDO 接近光線追蹤的遮蔽約五倍。
 
 這個倉庫放的是對 CRYENGINE 5.7.1 的 patch、量測工具和設計筆記。[English](README.md)
 
-![Sponza：GTDO、LPV、HMAO、TSAA](docs/images/sponza_atrium.jpg)
+![Sponza：CORTDO、LPV、HMAO、TSAA](docs/images/sponza_atrium.jpg)
 
-左：沒有環境遮蔽。右：GTDO。兩張的間接光都只有 LPV。
+左：沒有環境遮蔽。右：CORTDO。兩張的間接光都只有 LPV。
 
-![無 AO 與 GTDO](docs/images/lit_noao_vs_gtdo.jpg)
+![無 AO 與 CORTDO](docs/images/lit_noao_vs_ctdo.jpg)
 
-原生 SSDO（左）與 GTDO（右）的遮蔽緩衝區：
+原生 SSDO（左）與 CORTDO（右）的遮蔽緩衝區：
 
-![遮蔽緩衝區](docs/images/ao_buffer_ssdo_vs_gtdo.jpg)
+![遮蔽緩衝區](docs/images/ao_buffer_ssdo_vs_ctdo.jpg)
 
 ## 這是什麼
 
@@ -21,8 +21,8 @@ Ground truth directional occlusion：替換 CRYENGINE 原生 SSDO 的取樣方�
 | 值 | 方法 |
 |---|---|
 | 0 | 原生 SSDO（未更動，預設） |
-| 1 | CTAO：移植自 Daniel Isheden 的 [CORTAO](https://github.com/theagentd/CORTAO)。深度緩衝區的取樣點變成圓盤，標記它擋住的固定射線，沒被標記的比例就是可見度 |
-| 2 | GTDO（程式碼和筆記裡稱為 GT-SSDO）：用原生 SSDO 的解析球冠遮蔽量，CTAO 的射線遮罩只用來修正遮蔽物彼此重疊的部分 |
+| 1 | CORTAO：移植自 Daniel Isheden 的[參考實作](https://github.com/theagentd/CORTAO)。深度緩衝區的取樣點變成圓盤，標記它擋住的固定射線，沒被標記的比例就是可見度 |
+| 2 | CORTDO：用原生 SSDO 的解析球冠遮蔽量，CORTAO 的射線遮罩只用來修正遮蔽物彼此重疊的部分 |
 | 3 | 螢幕空間參考解，把穿過深度緩衝區的射線累積很多幀，除錯用 |
 
 方法 1 和 2 共用：
@@ -31,7 +31,7 @@ Ground truth directional occlusion：替換 CRYENGINE 原生 SSDO 的取樣方�
 - 自己的時間累積，透過深度緩衝區重投影，在編輯器裡也能用（引擎在編輯器沒有時間性 AA）
 - HMAO 和原生 SSDO 一樣會套用
 
-GTDO 另外有法線貼圖細節的遮蔽（`r_ssdoGTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留。CTAO 維持單純的移植，沒有這一項。
+CORTDO 另外有法線貼圖細節的遮蔽（`r_ssdoCTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留。CORTAO 維持單純的移植，沒有這一項。
 
 其他部分沒有更動：結果寫進同一個 bent normal 目標，tiled shading 照原本的方式套用。
 
@@ -42,12 +42,12 @@ GTDO 另外有法線貼圖細節的遮蔽（`r_ssdoGTDetail`）：原生 SSDO �
 | 方法 | 均方誤差 x1e4 | 偏差 | 顆粒 x1e3 | 斑塊 x1e3 |
 |---|---|---|---|---|
 | 原生 SSDO | 41.73 | +0.0165 | 2.14 | 2.98 |
-| CTAO | 7.24 | +0.0009 | 1.39 | 2.19 |
-| GTDO | 8.22 | +0.0027 | 1.02 | 1.84 |
-| CTAO，時間累積 | 6.80 | +0.0011 | 1.53 | 2.56 |
-| GTDO，時間累積 | 7.60 | +0.0028 | 1.12 | 2.15 |
+| CORTAO | 7.24 | +0.0009 | 1.39 | 2.19 |
+| CORTDO | 8.22 | +0.0027 | 1.02 | 1.84 |
+| CORTAO，時間累積 | 6.80 | +0.0011 | 1.53 | 2.56 |
+| CORTDO，時間累積 | 7.60 | +0.0028 | 1.12 | 2.15 |
 
-鏡頭以每秒 6 公尺移動後停下，4 到 8 幀內誤差就回到靜止時的水準。量測方法與沒涵蓋的部分見 [docs/GTSSDO-design.zh-TW.md](docs/GTSSDO-design.zh-TW.md)。
+鏡頭以每秒 6 公尺移動後停下，4 到 8 幀內誤差就回到靜止時的水準。量測方法與沒涵蓋的部分見 [docs/CORTDO-design.zh-TW.md](docs/CORTDO-design.zh-TW.md)。
 
 ## 套用 patch
 
@@ -65,8 +65,8 @@ Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 在 CRYENGINE 5.7.1 原始碼的根目錄：
 
 ```
-git apply --check path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
-git apply path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
+git apply --check path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
+git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
 ```
 
 接著重新建置渲染器模組（`CryRenderD3D11`、`CryRenderD3D12`、`CryRenderVulkan`），其他模組不用動。patch 檔保留了引擎原始碼的換行（CRLF），不要讓編輯器或 git 轉換它。
@@ -77,17 +77,17 @@ git apply path/to/GTDO/patches/gtdo-cryengine-5.7.1.patch
 
 | cvar | 預設 | |
 |---|---|---|
-| `r_ssdoMethod` | 0 | 0 SSDO、1 CTAO、2 GTDO、3 參考解 |
-| `r_ssdoGTQuality` | 2 | 每像素取樣數：0 到 4 對應 8、12、16、24、32 |
-| `r_ssdoGTRadius` | 1.5 | 半徑（公尺） |
-| `r_ssdoGTMaxScreenRadius` | 0.2 | 半徑在螢幕上的上限 |
-| `r_ssdoGTTemporal` | 1 | 時間累積 |
-| `r_ssdoGTTemporalFrames` | 16 | 累積長度（幀） |
-| `r_ssdoGTDetail` | 3 | 法線貼圖細節的遮蔽，只作用在 GTDO。1 是解析值，0 關閉。預設的 3 大約是原生 SSDO 顯示的程度 |
-| `r_ssdoGTOverlap` | 2 | GTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
-| `r_ssdoGTRays` | 32 | 重疊遮罩的射線數：16、32、64 |
-| `r_ssdoGTPattern` | 0 | 0 自動、1 4x4、2 16x16 |
-| `r_ssdoGTBackfaceBoost` | 0.5 | 背面遮蔽物延伸的程度 |
+| `r_ssdoMethod` | 0 | 0 SSDO、1 CORTAO、2 CORTDO、3 參考解 |
+| `r_ssdoCTQuality` | 2 | 每像素取樣數：0 到 4 對應 8、12、16、24、32 |
+| `r_ssdoCTRadius` | 1.5 | 半徑（公尺） |
+| `r_ssdoCTMaxScreenRadius` | 0.2 | 半徑在螢幕上的上限 |
+| `r_ssdoCTTemporal` | 1 | 時間累積 |
+| `r_ssdoCTTemporalFrames` | 16 | 累積長度（幀） |
+| `r_ssdoCTDetail` | 3 | 法線貼圖細節的遮蔽，只作用在 CORTDO。1 是解析值，0 關閉。預設的 3 大約是原生 SSDO 顯示的程度 |
+| `r_ssdoCTOverlap` | 2 | CORTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
+| `r_ssdoCTRays` | 32 | 重疊遮罩的射線數：16、32、64 |
+| `r_ssdoCTPattern` | 0 | 0 自動、1 4x4、2 16x16 |
+| `r_ssdoCTBackfaceBoost` | 0.5 | 背面遮蔽物延伸的程度 |
 | `r_ssdoDebug` | 0 | 1 顯示可見度、2 顯示遮蔽方向 |
 | `r_ssdoRefThickness`、`r_ssdoRefFrames` | 1.0、256 | 參考解用 |
 
@@ -119,6 +119,6 @@ uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://ast
 
 ## 致謝與授權
 
-- CTAO 移植自 CORTAO，Copyright (c) 2026 Daniel Isheden，MIT 授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- CORTAO 移植自 CORTAO 的參考實作，Copyright (c) 2026 Daniel Isheden，MIT 授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - patch 修改 CRYENGINE 的原始碼，並含有其中的程式行作為上下文。使用它需要 CRYENGINE 的授權，並受 CRYENGINE 授權合約約束。
 - 截圖裡的 Sponza 模型屬於 Crytek，來自 Khronos 的 glTF 範例模型，不在這個倉庫裡。

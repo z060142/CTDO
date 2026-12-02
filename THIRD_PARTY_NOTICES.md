@@ -2,7 +2,7 @@
 
 ## CORTAO
 
-The CTAO method of this patch (`r_ssdoMethod 1`) is a port of CORTAO to CRYENGINE, and GTDO (`r_ssdoMethod 2`) builds on
+The CORTAO method of this patch (`r_ssdoMethod 1`) is a port of the CORTAO reference implementation to CRYENGINE, and CORTDO (`r_ssdoMethod 2`) builds on
 its occluder construction and ray masks. https://github.com/theagentd/CORTAO
 
 ```

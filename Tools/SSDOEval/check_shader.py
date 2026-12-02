@@ -42,12 +42,12 @@ float4x4 CV_PrevViewProjMatr;
 
 # entry point -> runtime flags that change its code
 ENTRY_POINTS = {
-    'CTAO_Prepass_PS': [],
-    'CTAO_PrepassMip_PS': [],
-    'CTAO_Sampling_PS': ['SAMPLE0', 'SAMPLE1', 'SAMPLE2', 'SAMPLE3'],
-    'SSDOGT_Sampling_PS': ['SAMPLE0', 'SAMPLE1', 'SAMPLE2', 'SAMPLE3', 'SAMPLE4', 'SAMPLE5'],
-    'CTAO_Filter_PS': [],
-    'CTAO_Temporal_PS': [],
+    'CORTAO_Prepass_PS': [],
+    'CORTAO_PrepassMip_PS': [],
+    'CORTAO_Sampling_PS': ['SAMPLE0', 'SAMPLE1', 'SAMPLE2', 'SAMPLE3'],
+    'CORTDO_Sampling_PS': ['SAMPLE0', 'SAMPLE1', 'SAMPLE2', 'SAMPLE3', 'SAMPLE4', 'SAMPLE5'],
+    'CORTAO_Filter_PS': [],
+    'CORTAO_Temporal_PS': [],
     'SSDORef_Sampling_PS': [],
     'SSDORef_Resolve_PS': [],
     'SSDO_DebugView_PS': [],
