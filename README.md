@@ -22,15 +22,15 @@ The occlusion buffer of the native SSDO (left) and of CORTDO (right):
 
 | value | method |
 |---|---|
-| 0 | native SSDO (unchanged, default) |
+| 0 | native SSDO (unchanged) |
 | 1 | CORTAO: a port of the [reference implementation](https://github.com/theagentd/CORTAO) by Daniel Isheden. Depth buffer samples become discs that mark the rays of a fixed set they block, the visibility is the share of unmarked rays |
-| 2 | CORTDO: the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
+| 2 | CORTDO (default): the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
 | 3 | a screen space reference that accumulates rays marched through the depth buffer over many frames, for debugging |
 
 Shared by methods 1 and 2:
 
 - a 16x16 interleaved sampling pattern with two edge aware 4x4 filter passes, so it is free of visible noise without temporal anti aliasing
-- its own temporal accumulation, reprojected through the depth buffer, which works in the editor (where the engine has no temporal AA)
+- an optional temporal accumulation of its own (`r_ssdoCTTemporal`), reprojected through the depth buffer, for use without temporal anti aliasing. With SMAA 2TX and TSAA the anti aliasing of the engine resolves the occlusion and it stays off
 - height map AO applies as with the native SSDO
 
 CORTDO adds occlusion of normal map detail (`r_ssdoCTDetail`): the mortar lines and scratches the native SSDO shows are kept. CORTAO stays the plain port and does not have it.
@@ -82,21 +82,23 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 
 | cvar | default | |
 |---|---|---|
-| `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
+| `r_ssdoMethod` | 2 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
 | `r_ssdoCTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
 | `r_ssdoCTRadius` | 1.5 | radius in meters |
-| `r_ssdoCTMaxScreenRadius` | 0.2 | limit of the radius on screen |
-| `r_ssdoCTTemporal` | 1 | temporal accumulation |
-| `r_ssdoCTTemporalFrames` | 16 | length of the accumulation in frames |
-| `r_ssdoCTDetail` | 3 | occlusion of normal map detail, CORTDO only. 1 is the analytic amount, 0 off. The default of 3 is about what the native SSDO shows |
+| `r_ssdoCTMaxScreenRadius` | 0.3 | limit of the radius on screen |
+| `r_ssdoCTTemporal` | 0 | temporal accumulation of its own, ignored with SMAA 2TX and TSAA |
+| `r_ssdoCTTemporalFrames` | 8 | length of the accumulation in frames |
+| `r_ssdoCTDetail` | 2 | occlusion of normal map detail, CORTDO only. 1 is the analytic amount, 0 off, 3 is about what the native SSDO shows |
 | `r_ssdoCTOverlap` | 2 | overlap correction of CORTDO: 0 none, 1 per occluder, 2 global |
 | `r_ssdoCTRays` | 32 | rays of the overlap mask: 16, 32, 64 |
-| `r_ssdoCTPattern` | 0 | 0 automatic, 1 4x4, 2 16x16 |
+| `r_ssdoCTPattern` | 2 | 0 automatic, 1 4x4, 2 16x16 |
 | `r_ssdoCTBackfaceBoost` | 0.5 | how much back facing occluders are extended |
 | `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction |
 | `r_ssdoRefThickness`, `r_ssdoRefFrames` | 1.0, 256 | of the reference method |
 
 The existing `r_ssdo`, `r_ssdoAmountAmbient`, `r_ssdoAmountDirect` and `r_ssdoAmountReflection` keep working for all methods.
+
+The defaults are a set tuned by eye in a game level, not the measured one. The patch also changes two defaults of the engine, `r_ssdoAmountDirect` from 2 to 1.8 and `r_ssdoAmountReflection` from 1.5 to 1.8, which the native SSDO shares. `Tools/SSDOEval/defaults_measured.cfg` holds the former values of all of them, the ones the numbers above were measured with (`r_ssdoCTDetail` 3, automatic pattern).
 
 ## Tools
 
@@ -114,10 +116,10 @@ uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving cam
 ## Known limits
 
 - Only run on DX11. DX12 and Vulkan compile but were not executed.
-- Measured in the game launcher. The temporal accumulation is meant for the editor, where it has not been looked at yet.
+- Measured in the game launcher without anti aliasing. With TSAA and the own accumulation off, CORTAO and CORTDO flicker slightly more than the native SSDO on fine geometry in one game level; the cause has not been looked into.
 - The temporal accumulation only reprojects for camera motion. Occlusion next to moving objects lags by a few frames.
 - GPU cost has not been measured.
-- `r_ssdoAmountDirect` (default 2) darkens direct light next to occluders more than with the native SSDO, because the contact occlusion is stronger.
+- `r_ssdoAmountDirect` darkens direct light next to occluders more than with the native SSDO, because the contact occlusion is stronger.
 - On low polygon curved meshes the normal detail term also sees the difference between vertex and face normals. Not checked on such meshes yet.
 
 ## Credits and licenses

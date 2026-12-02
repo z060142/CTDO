@@ -61,6 +61,11 @@ BASE_CVARS = {
     'r_ssdoDebug': 1,
     'r_ssdoCTRadius': RADIUS,
     'r_ssdoCTMaxScreenRadius': 0.5,
+    # The values the numbers in the design document were measured with. They were the defaults until 2026-12-02
+    # (see defaults_measured.cfg), the cases override them where they vary them.
+    'r_ssdoCTDetail': 3,
+    'r_ssdoCTPattern': 0,
+    'r_ssdoCTTemporalFrames': 16,
     # Gets merged into the output of every method except the reference
     'r_HeightMapAO': 0,
 }

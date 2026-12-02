@@ -1,5 +1,5 @@
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..a431426e 100644
+index 1a546f0f..19f6982a 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 @@ -382,6 +382,20 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
@@ -23,11 +23,16 @@ index 1a546f0f..a431426e 100644
  
  int CRendererCVars::CV_r_dof;
  int CRendererCVars::CV_r_DofMode;
-@@ -1600,6 +1614,51 @@ void CRendererCVars::InitCVars()
- 	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources");
+@@ -1597,9 +1611,55 @@ void CRendererCVars::InitCVars()
+ 	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
+ 	REGISTER_CVAR3("r_ssdoRadiusMin", CV_r_ssdoRadiusMin, 0.04f, VF_NULL, "Min clamped SSDO radius");
+ 	REGISTER_CVAR3("r_ssdoRadiusMax", CV_r_ssdoRadiusMax, 0.20f, VF_NULL, "Max clamped SSDO radius");
+-	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources");
++	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 1.8f, VF_NULL, "Strength of occlusion applied to light sources");
  	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
- 	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
-+	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 0, VF_NULL,
+-	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
++	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.8f, VF_NULL, "Strength of occlusion applied to probe specular");
++	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 2, VF_NULL,
 +	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
 +	               "0 - SSDO\n"
 +	               "1 - CORTAO: circular occluders traced with a ray mask\n"
@@ -48,7 +53,7 @@ index 1a546f0f..a431426e 100644
 +	               "3 - 24 samples\n"
 +	               "4 - 32 samples");
 +	REGISTER_CVAR3("r_ssdoCTRays", CV_r_ssdoCTRays, 32, VF_NULL, "Rays in the mask resolving occluder overlap for r_ssdoMethod 2 [16/32/64]");
-+	REGISTER_CVAR3("r_ssdoCTPattern", CV_r_ssdoCTPattern, 0, VF_NULL,
++	REGISTER_CVAR3("r_ssdoCTPattern", CV_r_ssdoCTPattern, 2, VF_NULL,
 +	               "Interleaved sampling pattern for r_ssdoMethod 1 and 2\n"
 +	               "0 - Automatic (4x4 with r_ssdoCTTemporal, otherwise 16x16)\n"
 +	               "1 - 4x4 pattern with one filter pass\n"
@@ -58,17 +63,18 @@ index 1a546f0f..a431426e 100644
 +	               "0 - Not at all (sum of the analytic occluders)\n"
 +	               "1 - Per occluder: only the fraction of rays not blocked by closer occluders counts\n"
 +	               "2 - Globally: the sum is scaled by blocked rays / sum of rays blocked per occluder");
-+	REGISTER_CVAR3("r_ssdoCTTemporal", CV_r_ssdoCTTemporal, 1, VF_NULL,
-+	               "Accumulates r_ssdoMethod 1 and 2 over frames, reprojected with the depth buffer (works without temporal AA)\n"
++	REGISTER_CVAR3("r_ssdoCTTemporal", CV_r_ssdoCTTemporal, 0, VF_NULL,
++	               "Accumulates r_ssdoMethod 1 and 2 over frames, reprojected with the depth buffer. Meant for use without\n"
++	               "temporal AA: with SMAA 2TX and TSAA the anti aliasing of the engine resolves the occlusion and this is ignored\n"
 +	               "Usage: r_ssdoCTTemporal [0/1]");
-+	REGISTER_CVAR3("r_ssdoCTTemporalFrames", CV_r_ssdoCTTemporalFrames, 16, VF_NULL,
++	REGISTER_CVAR3("r_ssdoCTTemporalFrames", CV_r_ssdoCTTemporalFrames, 8, VF_NULL,
 +	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
-+	REGISTER_CVAR3("r_ssdoCTDetail", CV_r_ssdoCTDetail, 3.0f, VF_NULL,
++	REGISTER_CVAR3("r_ssdoCTDetail", CV_r_ssdoCTDetail, 2.0f, VF_NULL,
 +	               "Occlusion of the detail in normal maps for r_ssdoMethod 2: a surface whose shading normal is tilted\n"
 +	               "against the geometry sees less of the hemisphere, the geometry itself covers the rest.\n"
-+	               "1 is the analytic amount, 0 turns it off. The default of 3 is about what the native SSDO shows");
++	               "1 is the analytic amount, 0 turns it off, 3 is about what the native SSDO shows");
 +	REGISTER_CVAR3("r_ssdoCTRadius", CV_r_ssdoCTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
-+	REGISTER_CVAR3("r_ssdoCTMaxScreenRadius", CV_r_ssdoCTMaxScreenRadius, 0.2f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
++	REGISTER_CVAR3("r_ssdoCTMaxScreenRadius", CV_r_ssdoCTMaxScreenRadius, 0.3f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoCTBackfaceBoost", CV_r_ssdoCTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
 +	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL, "Assumed thickness in meters of the surfaces in the depth buffer for r_ssdoMethod 3");
 +	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
@@ -101,7 +107,7 @@ index 44843a08..7dde9269 100644
  	static int   CV_r_CustomResMaxSize;
  	static int   CV_r_CustomResWidth;
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..53762092 100644
+index b30b0e9a..4bf83f66 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 @@ -27,7 +27,8 @@ void CScreenSpaceObscuranceStage::Update()
@@ -149,7 +155,7 @@ index b30b0e9a..53762092 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +194,647 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +194,654 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -370,13 +376,20 @@ index b30b0e9a..53762092 100644
 +	SRenderViewInfo viewInfo[CCamera::eEye_eCount];
 +	m_graphicsPipeline.GenerateViewInfo(viewInfo);
 +
-+	// Own temporal accumulation, independent of temporal AA (which the editor doesn't support)
-+	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && PrepareTemporalResources(width, height);
++	// With SMAA 2TX and TSAA the anti aliasing of the engine accumulates the image over the jittered frames, the
++	// occlusion included. The own accumulation is for the modes without it, and stays off next to it.
++	// The editor selects its mode with r_AntialiasingModeEditor, see CPostAAStage::Execute.
++	uint32 aaMode = CRenderer::FX_GetAntialiasingType();
++	if (aaMode && gcpRendD3D->IsEditorMode())
++		aaMode = 1U << (eAT_SMAA_1X * CRenderer::CV_r_AntialiasingModeEditor);
++	const bool bEngineTemporalAA = (aaMode & eAT_REQUIRES_SUBPIXELSHIFT_MASK) != 0;
 +
-+	// The sampling pattern is only animated when a temporal filter is going to resolve it afterwards
-+	const bool bTemporalAA = !gcpRendD3D->IsEditorMode() && ((1 << CRendererCVars::CV_r_AntialiasingMode) & eAT_REQUIRES_PREVIOUSFRAME_MASK) != 0;
-+	const uint32 patternFrame = bTemporal ? m_temporalFrame : uint32(gRenDev->GetRenderFrameID());
-+	const uint32 randomSeed = (bTemporal || bTemporalAA) ? patternFrame * 2654435761u : 0x9E3779B9u;
++	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && !bEngineTemporalAA && PrepareTemporalResources(width, height);
++
++	// The sampling pattern is only animated for the own accumulation. The temporal anti aliasing of the engine doesn't
++	// resolve it: with a resting camera an animated pattern left a flicker behind in all of its modes (measured), while
++	// the fixed pattern is as steady as the native SSDO.
++	const uint32 randomSeed = bTemporal ? m_temporalFrame * 2654435761u : 0x9E3779B9u;
 +
 +	// Mips smaller than this don't contribute anything useful
 +	const int lastMip = clamp_tpl(int(logf(float(min(width, height)) / 32.0f) / logf(2.0f)), 0, min(int(m_pTexPackedData->GetNumMips()), kMaxPackedMips) - 1);
@@ -915,21 +928,37 @@ index c24b086b..00e2bafa 100644
 +	Vec4     m_refSettings = Vec4(ZERO);
  };
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
-index 2fbfa615..01000a2a 100644
+index 2fbfa615..04bf97b9 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
-@@ -472,6 +472,9 @@ void CStandardGraphicsPipeline::Execute()
+@@ -463,6 +463,15 @@ void CStandardGraphicsPipeline::Execute()
+ 			UpdateRenderPasses();
+ #endif
+ 
++			// r_ssdoDebug: the obscurance buffer follows the sub pixel jitter of the projection. Shown as it is, the whole
++			// picture is tugged around every frame, so with the jitter it goes in before the anti aliasing, which
++			// resolves it like the image itself. Without the jitter it replaces the final image untouched.
++			const bool bObscuranceDebugView = GetStage<CScreenSpaceObscuranceStage>()->IsDebugViewActive();
++			const bool bObscuranceDebugViewJittered = bObscuranceDebugView && !pRenderView->m_vProjMatrixSubPixoffset.IsZero();
++
++			if (bObscuranceDebugViewJittered)
++				GetStage<CScreenSpaceObscuranceStage>()->ExecuteDebugView(m_pipelineResources.m_pTexDisplayTargetDst);
++
+ 			// CRendererResources::s_ptexDisplayTarget -> CRenderOutput->m_pColorTarget (PostAA)
+ 			// Post effects disabled, copy diffuse to color target
+ 			if (GetStage<CPostEffectStage>()->IsStageActive(m_renderingFlags))
+@@ -472,6 +481,9 @@ void CStandardGraphicsPipeline::Execute()
  
  			// CRenderOutput->m_pColorTarget
  			GetStage<CSceneForwardStage>()->ExecuteAfterPostProcessLDR();
 +
-+			if (GetStage<CScreenSpaceObscuranceStage>()->IsDebugViewActive())
++			if (bObscuranceDebugView && !bObscuranceDebugViewJittered)
 +				GetStage<CScreenSpaceObscuranceStage>()->ExecuteDebugView(pRenderView->GetRenderOutput()->GetColorTarget());
  		}
  
  		if (GetStage<CSceneCustomStage>()->IsSelectionHighlightEnabled())
 diff --git a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-index e115c0de..9bcd1860 100644
+index e115c0de..c6510dc0 100644
 --- a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 +++ b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 @@ -764,6 +764,1023 @@ technique SSDO_Filter
@@ -1212,7 +1241,7 @@ index e115c0de..9bcd1860 100644
 +	// Per pixel variation: an interleaved pattern built from a 4x4 ordered dither matrix. Every 4x4 block holds 16 evenly
 +	// spread strata of each value. The 16x16 variant adds a second level, so that every 16x16 block holds all 256 strata.
 +	// White noise leaves low frequency blotches behind after filtering, while the box filter passes of CORTAO_Filter
-+	// integrate this pattern exactly. The pattern is shifted by the seed, which only changes per frame with temporal AA.
++	// integrate this pattern exactly. The pattern is shifted by the seed, which only changes per frame with the temporal accumulation.
 +	static const uint ditherMatrix[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
 +	const uint seedShift = uint(CORTAO_PrepassParams.y);
 +	const uint fine = (ditherMatrix[(pixelCoords.x & 3u) + (pixelCoords.y & 3u) * 4u] + seedShift) & 15u;
