@@ -4,6 +4,8 @@ Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：�
 
 這個倉庫放的是對 CRYENGINE 5.7.1 的 patch、量測工具和設計筆記。[English](README.md)
 
+> **SVOGI 交接：** [`svogi-handoff`](https://github.com/z060142/CTDO/tree/svogi-handoff) 分支另外讓體素 GI（SVOGI）取用 CORTDO 的射線遮罩，並用深度緩衝挖空體素：減少漏光和過暗，比體素小的物件也有接觸陰影。實驗性，有自己的 patch。這個分支（`main`）不動 SVOGI。
+
 ![Sponza：CORTDO、LPV、HMAO、TSAA](docs/images/sponza_atrium.jpg)
 
 左：沒有環境遮蔽。右：CORTDO。兩張的間接光都只有 LPV。

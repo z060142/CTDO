@@ -6,6 +6,8 @@ renderer (same buffer, same lighting code) but measures about five times closer 
 This repository holds the change as a patch against CRYENGINE 5.7.1, the tools that measure it and the design notes.
 [繁體中文說明](README.zh-TW.md)
 
+> **SVOGI hand-over:** the [`svogi-handoff`](https://github.com/z060142/CTDO/tree/svogi-handoff) branch additionally lets the voxel GI (SVOGI) use the ray masks of CORTDO and carves the voxels with the depth buffer: less light leaking and over-darkening, contact shadows from objects smaller than a voxel. Experimental, with a patch of its own. This branch leaves SVOGI untouched.
+
 ![Sponza with CORTDO, light propagation volumes, height map AO and TSAA](docs/images/sponza_atrium.jpg)
 
 Left: lighting without ambient occlusion. Right: with CORTDO. Both with light propagation volumes as the only indirect light.
