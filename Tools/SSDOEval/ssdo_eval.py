@@ -236,8 +236,8 @@ def cmd_deploy(args):
 
     shader_dst = os.path.join(engine, 'engine', 'Shaders', 'HWScripts', 'CryFX')
     os.makedirs(shader_dst, exist_ok=True)
-    # LPV.cfi only exists on branches with light propagation volumes
-    for name in ('DeferredShading.cfx', 'TiledShading.cfi', 'LPV.cfi'):
+    # LPV.cfi only exists on branches with light propagation volumes, Total_Illumination.cfx and CommonSVO.cfi are the voxel GI
+    for name in ('DeferredShading.cfx', 'TiledShading.cfi', 'LPV.cfi', 'Total_Illumination.cfx', 'CommonSVO.cfi'):
         src = os.path.join(REPO, 'Engine', 'Shaders', 'HWScripts', 'CryFX', name)
         if os.path.isfile(src):
             shutil.copy2(src, shader_dst)
@@ -316,8 +316,10 @@ def read_capture(path):
     return np.asarray(Image.open(path).convert('RGB'))
 
 
-def run_case(engine, name, cvars, out_dir, settle_frames=30, load_seconds=12, camera=CAMERA):
+def run_case(engine, name, cvars, out_dir, settle_frames=30, load_seconds=12, camera=None):
     """Captures one frame of a static camera without loss. Returns the PNG path."""
+    if camera is None:
+        camera = CAMERA  # Looked up now: other scripts replace it
     def find_captures():
         return [f for f in (os.path.join(d, 'capture.tga') for d in capture_dirs(engine)) if os.path.isfile(f)]
 

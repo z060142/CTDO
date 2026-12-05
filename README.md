@@ -52,32 +52,75 @@ Against a ray traced geometric truth (a test level of boxes, the occlusion of ev
 After a camera move at 6 m/s the error is back to that of a resting camera within 4 to 8 frames.
 How this is measured, and what is not covered, is in [docs/CORTDO-design.zh-TW.md](docs/CORTDO-design.zh-TW.md) (Traditional Chinese).
 
+## SVOGI hand-over (this branch, experimental)
+
+The `svogi-handoff` branch also changes the diffuse tracing of the voxel GI (SVOGI, `e_svoTI_*`). Use `main` for CORTDO alone, with SVOGI untouched.
+
+![Cornell box: stock SVOGI and the hand-over](docs/images/svogi_cornell_stock_vs_handoff.jpg)
+
+SVOGI at its default precision (left) and with the hand-over switched on (right).
+
+![Bistro: stock SVOGI and the hand-over with carving](docs/images/svogi_bistro_stock_vs_handoff_carve.jpg)
+
+Stock SVOGI (left) and hand-over 1 with carving (right). The overall brightness is the same; recesses are no longer murky, and the scooter and the menu boards get contact shadows.
+
+The voxels of SVOGI are coarser and thicker than the geometry, so recesses come out too dark, small objects don't block light and voxel data bleeds to the other side of walls. On this branch its diffuse rays use the ray masks of CORTDO:
+
+- **Hand-over** (`r_ssdoCTVoxelHandoff`): the first `r_ssdoCTRadius` meters of a ray are decided by the mask. A ray blocked by an occluder on screen ends there; a ray known to be free starts tracing voxels behind the mask radius; a ray the mask can't decide (off screen, hidden behind a closer surface) is traced through the voxels as before.
+- **Screen-space voxel carving** (`r_ssdoCTVoxelHandoffCarve`): during the trace, every voxel sample at a place the camera sees through (in front of the depth buffer) counts as empty. The voxel data itself is untouched.
+- **Bounce** (`r_ssdoCTVoxelHandoffBounce`): in the modes with light bounces, a blocked ray takes the colour of the surface blocking it from the last frame.
+
+To switch it on:
+
+```
+r_ssdoMethod 2
+r_ssdoCTVoxelHandoff 1
+r_ssdoCTVoxelHandoffCarve 1
+```
+
+Against the truth of "what SVOGI would output if its rays were exact", sky light occlusion only, mean squared error x1e4:
+
+| setting | far view | close view |
+|---|---|---|
+| stock SVOGI | 190.3 | 378.1 |
+| SVOGI x CORTDO (how the engine stacks them) | 284.0 | 498.9 |
+| hand-over 1 | 57.1 | 145.3 |
+| carving alone | 25.7 | 46.9 |
+| hand-over 1 + carving | 13.5 | 25.7 |
+| hand-over 2 + carving | 15.7 | 16.3 |
+
+The method, how it was measured, the variants that were tried and removed and what is not covered are in [docs/SVOGI-handoff.zh-TW.md](docs/SVOGI-handoff.zh-TW.md) (Traditional Chinese).
+
 ## Applying the patch
 
-The patch touches seven files of the renderer and its shaders:
+The patch touches ten files of the renderer and its shaders (the seven of `main` and three of SVOGI):
 
 ```
 Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 Code/CryEngine/RenderDll/Common/RendererCVars.h
+Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
+Engine/Shaders/HWScripts/CryFX/CommonSVO.cfi
 Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
+Engine/Shaders/HWScripts/CryFX/Total_Illumination.cfx
 ```
 
 From the root of a CRYENGINE 5.7.1 source tree:
 
 ```
-git apply --check path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
-git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
+git apply --check path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
+git apply path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
 ```
 
 Then rebuild the renderer modules (`CryRenderD3D11`, `CryRenderD3D12`, `CryRenderVulkan`). No other module changes.
+The patch contains everything of `main` and goes onto a clean 5.7.1; don't apply it on top of the patch of `main`.
 The patch file keeps the line endings of the engine sources (CRLF), so don't let an editor or git convert it.
 
 To try it on a binary installation of the engine, copy the three renderer DLLs into `bin/win_x64` and
-`DeferredShading.cfx` as a loose file into `engine/Shaders/HWScripts/CryFX/`. `Tools/SSDOEval/ssdo_eval.py deploy` does that.
+`DeferredShading.cfx`, `Total_Illumination.cfx` and `CommonSVO.cfi` as loose files into `engine/Shaders/HWScripts/CryFX/`. `Tools/SSDOEval/ssdo_eval.py deploy` does that.
 
 ## Console variables
 
@@ -96,6 +139,9 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 | `r_ssdoCTBackfaceBoost` | 0.5 | how much back facing occluders are extended |
 | `r_ssdoCTAmountDirect` | 1.8 | strength on direct light for methods 1 to 3 |
 | `r_ssdoCTAmountReflection` | 1.8 | strength on probe specular for methods 1 to 3 |
+| `r_ssdoCTVoxelHandoff` | 0 | the diffuse rays of SVOGI use the masks of CORTDO, needs `r_ssdoMethod 2` and `r_ssdoCTRays 32`. 1 three states, 2 two states (undecided counts as free) |
+| `r_ssdoCTVoxelHandoffBounce` | 1 | blocked rays take bounce light from the last frame, only with `e_svoTI_IntegrationMode` 1 and 2 |
+| `r_ssdoCTVoxelHandoffCarve` | 0 | screen-space voxel carving. Made for hand-over 1 and 2; alone it is too bright next to occluders |
 | `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction |
 | `r_ssdoRefThickness`, `r_ssdoRefFrames` | 1.0, 256 | of the reference method |
 
@@ -114,6 +160,11 @@ uv run Tools/SSDOEval/ssdo_eval.py deploy --engine <binary engine>
 uv run Tools/SSDOEval/ssdo_eval.py suite  --engine <binary engine>  # static camera against the geometric truth
 uv run Tools/SSDOEval/ssdo_eval.py sweep  --engine <binary engine>  # back face boost and temporal length, one value at a time
 uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving camera and flicker
+uv run Tools/SSDOEval/svogi_eval.py setup --engine <binary engine>  # test project with the boxes marked for static voxelization
+uv run Tools/SSDOEval/svogi_eval.py suite --engine <binary engine>  # SVOGI with and without hand-over and carving against the truth (--view far|close)
+uv run Tools/SSDOEval/svogi_eval.py split --engine <binary engine>  # where the surfaces blocking the rays are: on screen, off screen or hidden
+uv run Tools/SSDOEval/cornell_box.py setup --engine <binary engine> # Cornell box project
+uv run Tools/SSDOEval/cornell_box.py play  --engine <binary engine> # starts the launcher with SVOGI on, the rest is up to the console
 ```
 
 ## Known limits
@@ -122,6 +173,8 @@ uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving cam
 - Measured in the game launcher without anti aliasing. With TSAA and the own accumulation off, CORTAO and CORTDO flicker slightly more than the native SSDO on fine geometry in one game level; the cause has not been looked into.
 - The temporal accumulation reads the velocity buffer for moving objects, but that has not been measured: the test scene has none.
 - GPU cost has not been measured.
+- SVOGI hand-over: D3D12 and Vulkan crash in the SVOGI test scene, but so do the stock DLLs of the engine at the same place, so it could not be verified on these two back ends.
+- SVOGI hand-over: the gain in accuracy fades as the camera backs away (a thirteenth of the stock error at 4.6 m, a little under half at 24.6 m), mainly limited by `e_svoTI_ResScaleBase`. The accuracy of the bounce light, dynamic objects and stability in motion have not been measured.
 - At the same strength the new methods darken direct light next to occluders more than the native SSDO, because the contact occlusion is stronger.
 - On low polygon curved meshes the normal detail term also sees the difference between vertex and face normals. Not checked on such meshes yet.
 
@@ -130,3 +183,4 @@ uv run Tools/SSDOEval/ssdo_eval.py motion --engine <binary engine>  # moving cam
 - CORTAO is a port of the CORTAO reference implementation, Copyright (c) 2026 Daniel Isheden, MIT license. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - The patch modifies source code of CRYENGINE and contains lines of it as context. Using it requires a CRYENGINE license and is subject to the CRYENGINE license agreement.
 - The Sponza model in the screenshots is Crytek's, from the Khronos glTF sample models. It is not part of this repository.
+- The Bistro scene in the screenshots is the Amazon Lumberyard Bistro (Open Research Content Archive, CC BY 4.0). It is not part of this repository.

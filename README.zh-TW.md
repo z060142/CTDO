@@ -49,30 +49,72 @@ CORTDO 另外有法線貼圖細節的遮蔽（`r_ssdoCTDetail`）：原生 SSDO 
 
 鏡頭以每秒 6 公尺移動後停下，4 到 8 幀內誤差就回到靜止時的水準。量測方法與沒涵蓋的部分見 [docs/CORTDO-design.zh-TW.md](docs/CORTDO-design.zh-TW.md)。
 
+## SVOGI 交接（這個分支，實驗性）
+
+`svogi-handoff` 分支在 CORTDO 之外，另外改了體素 GI（SVOGI，`e_svoTI_*`）的漫射追蹤。只要 CORTDO、不想動 SVOGI 的話用 `main`。
+
+![Cornell box：原版 SVOGI 與交接](docs/images/svogi_cornell_stock_vs_handoff.jpg)
+
+預設精度的 SVOGI（左）與開啟交接（右）。
+
+![Bistro：原版 SVOGI 與交接加挖空](docs/images/svogi_bistro_stock_vs_handoff_carve.jpg)
+
+原版 SVOGI（左）與交接 1 加挖空（右）。整體亮度相同，凹處不再悶暗，機車和立牌底下有了接觸陰影。
+
+SVOGI 的體素比幾何粗也比幾何厚，所以凹處過暗、小物件擋不住光、體素的資料會滲到牆的另一側。這個分支讓它的漫射射線取用 CORTDO 的射線遮罩：
+
+- **交接**（`r_ssdoCTVoxelHandoff`）：射線的前 `r_ssdoCTRadius` 公尺由遮罩決定。被螢幕上的遮蔽物擋住的射線就此結束；確定暢通的射線從遮罩半徑之後才開始追體素；遮罩判定不了的（畫面外、藏在更近的表面後面）照原版追體素。
+- **螢幕空間體素挖空**（`r_ssdoCTVoxelHandoffCarve`）：追蹤時，凡是落在鏡頭看得穿的位置（深度緩衝之前）的體素取樣一律視為空的。體素資料本身不變。
+- **反彈光**（`r_ssdoCTVoxelHandoffBounce`）：有反彈光的模式下，被擋住的射線從上一幀的畫面取擋住它的表面的顏色。
+
+開啟方式：
+
+```
+r_ssdoMethod 2
+r_ssdoCTVoxelHandoff 1
+r_ssdoCTVoxelHandoffCarve 1
+```
+
+對「SVOGI 的射線如果完全準確會輸出什麼」的真值，只算天光遮蔽，均方誤差 x1e4：
+
+| 設定 | 遠視角 | 近視角 |
+|---|---|---|
+| SVOGI 原版 | 190.3 | 378.1 |
+| SVOGI × CORTDO（引擎原本的疊法） | 284.0 | 498.9 |
+| 交接 1 | 57.1 | 145.3 |
+| 只開挖空 | 25.7 | 46.9 |
+| 交接 1 + 挖空 | 13.5 | 25.7 |
+| 交接 2 + 挖空 | 15.7 | 16.3 |
+
+做法、量測方法、試過後移除的變體和沒涵蓋的部分見 [docs/SVOGI-handoff.zh-TW.md](docs/SVOGI-handoff.zh-TW.md)。
+
 ## 套用 patch
 
-patch 改了渲染器和 shader 的七個檔案：
+patch 改了渲染器和 shader 的十個檔案（`main` 的七個，加上 SVOGI 的三個）：
 
 ```
 Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 Code/CryEngine/RenderDll/Common/RendererCVars.h
+Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
+Engine/Shaders/HWScripts/CryFX/CommonSVO.cfi
 Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
+Engine/Shaders/HWScripts/CryFX/Total_Illumination.cfx
 ```
 
 在 CRYENGINE 5.7.1 原始碼的根目錄：
 
 ```
-git apply --check path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
-git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
+git apply --check path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
+git apply path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
 ```
 
-接著重新建置渲染器模組（`CryRenderD3D11`、`CryRenderD3D12`、`CryRenderVulkan`），其他模組不用動。patch 檔保留了引擎原始碼的換行（CRLF），不要讓編輯器或 git 轉換它。
+接著重新建置渲染器模組（`CryRenderD3D11`、`CryRenderD3D12`、`CryRenderVulkan`），其他模組不用動。patch 包含 `main` 的全部內容，套在乾淨的 5.7.1 上，不要和 `main` 的 patch 疊著套。patch 檔保留了引擎原始碼的換行（CRLF），不要讓編輯器或 git 轉換它。
 
-要在引擎的二進位安裝上試用，把三個渲染器 DLL 複製到 `bin/win_x64`，把 `DeferredShading.cfx` 當成散檔放到 `engine/Shaders/HWScripts/CryFX/`。`Tools/SSDOEval/ssdo_eval.py deploy` 會做這件事。
+要在引擎的二進位安裝上試用，把三個渲染器 DLL 複製到 `bin/win_x64`，把 `DeferredShading.cfx`、`Total_Illumination.cfx`、`CommonSVO.cfi` 當成散檔放到 `engine/Shaders/HWScripts/CryFX/`。`Tools/SSDOEval/ssdo_eval.py deploy` 會做這件事。
 
 ## Console 變數
 
@@ -91,6 +133,9 @@ git apply path/to/CORTDO/patches/cortdo-cryengine-5.7.1.patch
 | `r_ssdoCTBackfaceBoost` | 0.5 | 背面遮蔽物延伸的程度 |
 | `r_ssdoCTAmountDirect` | 1.8 | 方法 1 到 3 對直射光的強度 |
 | `r_ssdoCTAmountReflection` | 1.8 | 方法 1 到 3 對探針反射的強度 |
+| `r_ssdoCTVoxelHandoff` | 0 | SVOGI 的漫射射線取用 CORTDO 的遮罩，需要 `r_ssdoMethod 2` 和 `r_ssdoCTRays 32`。1 三態、2 兩態（判定不了的當成暢通） |
+| `r_ssdoCTVoxelHandoffBounce` | 1 | 被擋住的射線從上一幀取反彈光，只在 `e_svoTI_IntegrationMode` 1、2 有作用 |
+| `r_ssdoCTVoxelHandoffCarve` | 0 | 螢幕空間體素挖空。為交接 1、2 設計；單獨開時遮蔽物旁會偏亮 |
 | `r_ssdoDebug` | 0 | 1 顯示可見度、2 顯示遮蔽方向 |
 | `r_ssdoRefThickness`、`r_ssdoRefFrames` | 1.0、256 | 參考解用 |
 
@@ -109,6 +154,11 @@ uv run Tools/SSDOEval/ssdo_eval.py deploy --engine <二進位引擎目錄>
 uv run Tools/SSDOEval/ssdo_eval.py suite  --engine <二進位引擎目錄>  # 靜態鏡頭對幾何真值
 uv run Tools/SSDOEval/ssdo_eval.py sweep  --engine <二進位引擎目錄>  # 背面延伸與時間累積長度，一次掃一個值
 uv run Tools/SSDOEval/ssdo_eval.py motion --engine <二進位引擎目錄>  # 移動鏡頭與閃爍
+uv run Tools/SSDOEval/svogi_eval.py setup --engine <二進位引擎目錄>  # 方塊標成靜態體素化的測試專案
+uv run Tools/SSDOEval/svogi_eval.py suite --engine <二進位引擎目錄>  # SVOGI 開關交接與挖空，對真值（--view far|close）
+uv run Tools/SSDOEval/svogi_eval.py split --engine <二進位引擎目錄>  # 被擋的射線，擋它的表面在畫面內、畫面外還是被遮住
+uv run Tools/SSDOEval/cornell_box.py setup --engine <二進位引擎目錄> # Cornell box 專案
+uv run Tools/SSDOEval/cornell_box.py play  --engine <二進位引擎目錄> # 開啟啟動器並打開 SVOGI，其餘用 console
 ```
 
 uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://astral.sh/uv/install.ps1 | iex"`）。
@@ -119,6 +169,8 @@ uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://ast
 - 量測是在遊戲啟動器裡、不開抗鋸齒做的。TSAA 下關閉自有累積時，CORTAO 和 CORTDO 在某個遊戲關卡的細碎幾何上比原生 SSDO 多一點閃動，原因還沒查。
 - 時間累積會讀速度緩衝處理移動的物體，但這一點還沒量過：測試場景裡沒有會動的東西。
 - GPU 耗時還沒量。
+- SVOGI 交接：D3D12 和 Vulkan 在 SVOGI 的測試場景裡會當掉，但引擎原版的 DLL 在同一處也當，所以這兩個後端沒有驗證到。
+- SVOGI 交接：鏡頭拉遠後額外的準確度會消退（4.6 公尺時誤差是原版的十三分之一，24.6 公尺時剩一半弱），主要受 `e_svoTI_ResScaleBase` 限制。反彈光的準確度、動態物件、移動中的穩定性都沒有量測。
 - 同樣的強度下，新方法在遮蔽物旁對直射光的壓暗比原生 SSDO 多，因為接觸遮蔽比較強。
 - 低面數的曲面上，法線細節項也會算到頂點法線和面法線的差異，還沒在這類模型上檢查。
 
@@ -127,3 +179,4 @@ uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://ast
 - CORTAO 移植自 CORTAO 的參考實作，Copyright (c) 2026 Daniel Isheden，MIT 授權，見 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - patch 修改 CRYENGINE 的原始碼，並含有其中的程式行作為上下文。使用它需要 CRYENGINE 的授權，並受 CRYENGINE 授權合約約束。
 - 截圖裡的 Sponza 模型屬於 Crytek，來自 Khronos 的 glTF 範例模型，不在這個倉庫裡。
+- 截圖裡的 Bistro 場景是 Amazon Lumberyard Bistro（Open Research Content Archive，CC BY 4.0），不在這個倉庫裡。
