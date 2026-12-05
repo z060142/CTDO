@@ -102,7 +102,7 @@ Cornell box（`cornell_box.py motion`），12 幀內橫移 1.5 公尺加轉 12 �
 
 - 開發和所有量測都在另外帶有 LPV 的引擎分支上做。這個倉庫的 patch 不含 LPV：它套在乾淨的 5.7.1 上之後，D3D11、D3D12、Vulkan 三個渲染器都編譯通過，但這個組合沒有另外執行過。
 - GPU 耗時沒有量。挖空讓每個體素取樣多一次投影和一次深度讀取。
-- 反彈光的準確度沒有量，只確認它不拖影。
+- 有反彈光的模式（`e_svoTI_IntegrationMode` 1 和 2，多次反彈）在 Cornell box 和 Bistro 裡實際跑過、用眼睛檢查過（README 的截圖），也確認不拖影，但沒有對真值量測。
 - 動態物件、角色、未體素化的 entity：原理上深度緩衝裡有的東西都會進遮罩，但測試場景裡只有比體素薄的板子，沒有這類物件。
 - D3D12 和 Vulkan 能編譯。在 Cornell box 的 SVOGI 場景裡兩者都在 render thread 當掉，但引擎原版的 DLL 加原版 shader 在同一處也當，所以這個功能在這兩個後端沒有驗證到。
 - 量測場景全是方塊。街景（Bistro）和 Cornell box 只有截圖比對，沒有真值。

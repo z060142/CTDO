@@ -64,6 +64,12 @@ SVOGI at its default precision (left) and with the hand-over switched on (right)
 
 Stock SVOGI (left) and hand-over 1 with carving (right). The overall brightness is the same; recesses are no longer murky, and the scooter and the menu boards get contact shadows.
 
+The modes with light bounces (`e_svoTI_IntegrationMode` 1 and 2, multiple bounces) were run in both scenes as well, with hand-over, bounce and carving all on:
+
+![Cornell box: multiple bounces, hand-over and carving](docs/images/svogi_cornell_bounces.jpg)
+
+![Bistro: multiple bounces, hand-over and carving](docs/images/svogi_bistro_bounces.jpg)
+
 The voxels of SVOGI are coarser and thicker than the geometry, so recesses come out too dark, small objects don't block light and voxel data bleeds to the other side of walls. On this branch its diffuse rays use the ray masks of CORTDO:
 
 - **Hand-over** (`r_ssdoCTVoxelHandoff`): the first `r_ssdoCTRadius` meters of a ray are decided by the mask. A ray blocked by an occluder on screen ends there; a ray known to be free starts tracing voxels behind the mask radius; a ray the mask can't decide (off screen, hidden behind a closer surface) is traced through the voxels as before.
@@ -174,7 +180,7 @@ uv run Tools/SSDOEval/cornell_box.py play  --engine <binary engine> # starts the
 - The temporal accumulation reads the velocity buffer for moving objects, but that has not been measured: the test scene has none.
 - GPU cost has not been measured.
 - SVOGI hand-over: D3D12 and Vulkan crash in the SVOGI test scene, but so do the stock DLLs of the engine at the same place, so it could not be verified on these two back ends.
-- SVOGI hand-over: the gain in accuracy fades as the camera backs away (a thirteenth of the stock error at 4.6 m, a little under half at 24.6 m), mainly limited by `e_svoTI_ResScaleBase`. The accuracy of the bounce light, dynamic objects and stability in motion have not been measured.
+- SVOGI hand-over: the gain in accuracy fades as the camera backs away (a thirteenth of the stock error at 4.6 m, a little under half at 24.6 m), mainly limited by `e_svoTI_ResScaleBase`. The modes 1 and 2 with light bounces were checked by eye in the Cornell box and the Bistro, not measured against a truth; dynamic objects and stability in motion have not been measured either.
 - At the same strength the new methods darken direct light next to occluders more than the native SSDO, because the contact occlusion is stronger.
 - On low polygon curved meshes the normal detail term also sees the difference between vertex and face normals. Not checked on such meshes yet.
 
