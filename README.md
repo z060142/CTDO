@@ -52,9 +52,9 @@ Against a ray traced geometric truth (a test level of boxes, the occlusion of ev
 After a camera move at 6 m/s the error is back to that of a resting camera within 4 to 8 frames.
 How this is measured, and what is not covered, is in [docs/CORTDO-design.zh-TW.md](docs/CORTDO-design.zh-TW.md) (Traditional Chinese).
 
-## SVOGI hand-over (this branch, experimental)
+## SVOGI hand-over (experimental)
 
-The `svogi-handoff` branch also changes the diffuse tracing of the voxel GI (SVOGI, `e_svoTI_*`). Use `main` for CORTDO alone, with SVOGI untouched.
+From the `svogi-handoff` branch on, the patch also changes the diffuse tracing of the voxel GI (SVOGI, `e_svoTI_*`). Use `main` for CORTDO alone, with SVOGI untouched.
 
 ![Cornell box: stock SVOGI and the hand-over](docs/images/svogi_cornell_stock_vs_handoff.jpg)
 
@@ -97,19 +97,69 @@ Against the truth of "what SVOGI would output if its rays were exact", sky light
 
 The method, how it was measured, the variants that were tried and removed and what is not covered are in [docs/SVOGI-handoff.zh-TW.md](docs/SVOGI-handoff.zh-TW.md) (Traditional Chinese).
 
-## Applying the patch
+## Wide depth (this branch)
 
-The patch touches ten files of the renderer and its shaders (the seven of `main` and three of SVOGI):
+The `wide-depth` branch has everything of `svogi-handoff` and lets CORTAO and CORTDO count occluders outside of the picture as well.
+
+![Sponza lion wall: reference, off, near layer](docs/images/wide_depth_sponza_lion.jpg)
+
+Occlusion buffer. Left: reference (the same position drawn with twice the field of view and cropped to its center, so it sees the geometry outside of the picture). Middle: off, the occlusion at the bottom and at both sides is missing. Right: near layer on.
+
+Screen-space occlusion only knows what is in the depth buffer. A sample outside of the picture has no data, so the occlusion fades towards the edges of the screen and changes as the camera turns. Close to an object the radius gets larger on screen, and so does the affected area.
+
+This branch draws one or two depth-only views from the position of the camera with a wider field of view (through the pipeline of the sun shadows). Samples outside of the picture read them instead:
+
+- **Near layer** (`r_ssdoCTWideDepth 1`): twice the extent of the screen, drawn up to about ten times the radius.
+- **Far layer** (`r_ssdoCTWideDepth 2`): one more view with 1.25 times the extent that draws further. In the measured views it was no better than the near layer alone.
+- **Limit of the radius on screen**: `r_ssdoCTMaxScreenRadius` now goes up to 2 instead of 0.5, and the near layer grows with it (up to 4.5 times the screen). Occlusion that disappears when getting close to an object is this limit at work, not the radius.
+
+To enable it (needs a sun with shadows):
 
 ```
+r_ssdoMethod 2
+r_ssdoCTWideDepth 1
+r_ssdoCTMaxScreenRadius 0.6
+```
+
+Mean squared error x1e4 in a band along each edge of the screen (against the reference described above), off → near layer:
+
+| View | left | right | top | bottom |
+|---|---|---|---|---|
+| Sponza court, level | 37 → 0.6 | 358 → 1.9 | 45 → 1.6 | 68 → 3.1 |
+| Sponza lion wall, level | 232 → 0.5 | 265 → 0.9 | 0.2 → 0.1 | 747 → 0.7 |
+| Sponza court, 45° down | 48 → 0.7 | 150 → 3.1 | 37 → 4.8 | 31 → 0.1 |
+| Sponza court, 35° up | 19 → 0.7 | 242 → 4.1 | 31 → 1.4 | 48 → 5.2 |
+
+It costs about 0.1 to 0.3 ms in Sponza at 1600x900. The method, how it was measured and what is not covered are in [docs/wide-depth.zh-TW.md](docs/wide-depth.zh-TW.md) (Traditional Chinese).
+
+## Applying the patch
+
+The patch touches 25 files of the 3D engine, the renderer and its shaders (the ten of `svogi-handoff` and fifteen of the wide depth):
+
+```
+Code/CryEngine/Cry3DEngine/3dEngine.cpp
+Code/CryEngine/Cry3DEngine/LightEntity.cpp
+Code/CryEngine/Cry3DEngine/LightEntity.h
+Code/CryEngine/Cry3DEngine/ObjectsTree.cpp
+Code/CryEngine/Cry3DEngine/ObjectsTree.h
+Code/CryEngine/Cry3DEngine/cvars.cpp
+Code/CryEngine/Cry3DEngine/terrain.cpp
+Code/CryEngine/Cry3DEngine/terrain_sector_render.cpp
+Code/CryEngine/RenderDll/Common/RenderView.cpp
+Code/CryEngine/RenderDll/Common/RenderView.h
 Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 Code/CryEngine/RenderDll/Common/RendererCVars.h
+Code/CryEngine/RenderDll/Common/Shadow_Renderer.h
+Code/CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
+Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.cpp
+Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.h
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
 Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/TiledShading.cpp
 Engine/Shaders/HWScripts/CryFX/CommonSVO.cfi
+Engine/Shaders/HWScripts/CryFX/CommonShadowGenPass.cfi
 Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 Engine/Shaders/HWScripts/CryFX/Total_Illumination.cfx
 ```
@@ -117,16 +167,16 @@ Engine/Shaders/HWScripts/CryFX/Total_Illumination.cfx
 From the root of a CRYENGINE 5.7.1 source tree:
 
 ```
-git apply --check path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
-git apply path/to/CORTDO/patches/cortdo-svogi-cryengine-5.7.1.patch
+git apply --check path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
+git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 ```
 
-Then rebuild the renderer modules (`CryRenderD3D11`, `CryRenderD3D12`, `CryRenderVulkan`). No other module changes.
-The patch contains everything of `main` and goes onto a clean 5.7.1; don't apply it on top of the patch of `main`.
-The patch file keeps the line endings of the engine sources (CRLF), so don't let an editor or git convert it.
+Then rebuild `Cry3DEngine` and the renderer modules (`CryRenderD3D11`, `CryRenderD3D12`, `CryRenderVulkan`). No other module changes.
+The patch contains everything of `main` and `svogi-handoff` and goes onto a clean 5.7.1; don't apply it on top of the patches of the other two branches.
+The patch file has the line endings of the engine sources as git stores them (LF), so don't let an editor or git convert it.
 
-To try it on a binary installation of the engine, copy the three renderer DLLs into `bin/win_x64` and
-`DeferredShading.cfx`, `Total_Illumination.cfx` and `CommonSVO.cfi` as loose files into `engine/Shaders/HWScripts/CryFX/`. `Tools/SSDOEval/ssdo_eval.py deploy` does that.
+To try it on a binary installation of the engine, copy `Cry3DEngine.dll` and the three renderer DLLs into `bin/win_x64` and
+`DeferredShading.cfx`, `Total_Illumination.cfx`, `CommonSVO.cfi` and `CommonShadowGenPass.cfi` as loose files into `engine/Shaders/HWScripts/CryFX/`. `Tools/SSDOEval/ssdo_eval.py deploy` does that.
 
 ## Console variables
 
@@ -135,7 +185,10 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 | `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
 | `r_ssdoCTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
 | `r_ssdoCTRadius` | 1.5 | radius in meters |
-| `r_ssdoCTMaxScreenRadius` | 0.3 | limit of the radius on screen |
+| `r_ssdoCTMaxScreenRadius` | 0.3 | limit of the radius on screen (fraction of the screen height, 0.01 to 2). Close to an object this is what limits the radius; above 0.4 it needs `r_ssdoCTWideDepth` |
+| `r_ssdoCTWideDepth` | 0 | depth around the screen for methods 1 and 2, needs a sun with shadows. 1 near layer (twice the extent of the screen), 2 adds the far layer (1.25 times) |
+| `r_ssdoCTWideDepthResolution` | 1024 | resolution of each layer |
+| `r_ssdoCTWideDepthNearDistance`, `r_ssdoCTWideDepthFarDistance` | 0, 0 | how far the near and the far layer draw (meters). 0 is automatic: about ten times `r_ssdoCTRadius` for the near layer, four times that for the far layer |
 | `r_ssdoCTTemporal` | 1 | temporal accumulation of its own, switches itself off with SMAA 2TX and TSAA |
 | `r_ssdoCTTemporalFrames` | 8 | length of the accumulation in frames |
 | `r_ssdoCTDetail` | 2 | occlusion of normal map detail, CORTDO only. 1 is the analytic amount, 0 off, 3 is about what the native SSDO shows |
@@ -148,7 +201,7 @@ To try it on a binary installation of the engine, copy the three renderer DLLs i
 | `r_ssdoCTVoxelHandoff` | 0 | the diffuse rays of SVOGI use the masks of CORTDO, needs `r_ssdoMethod 2` and `r_ssdoCTRays 32`. 1 three states, 2 two states (undecided counts as free) |
 | `r_ssdoCTVoxelHandoffBounce` | 1 | blocked rays take bounce light from the last frame, only with `e_svoTI_IntegrationMode` 1 and 2 |
 | `r_ssdoCTVoxelHandoffCarve` | 0 | screen-space voxel carving. Made for hand-over 1 and 2; alone it is too bright next to occluders |
-| `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction |
+| `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction; 12 to 16 check the two layers of the wide depth |
 | `r_ssdoRefThickness`, `r_ssdoRefFrames` | 1.0, 256 | of the reference method |
 
 The existing `r_ssdo` and `r_ssdoAmountAmbient` keep working for all methods. `r_ssdoAmountDirect` and `r_ssdoAmountReflection` only act on the native SSDO, which keeps its look; the new methods have the two cvars above.
@@ -181,6 +234,8 @@ uv run Tools/SSDOEval/cornell_box.py play  --engine <binary engine> # starts the
 - GPU cost has not been measured.
 - SVOGI hand-over: D3D12 and Vulkan crash in the SVOGI test scene, but so do the stock DLLs of the engine at the same place, so it could not be verified on these two back ends.
 - SVOGI hand-over: the gain in accuracy fades as the camera backs away (a thirteenth of the stock error at 4.6 m, a little under half at 24.6 m), mainly limited by `e_svoTI_ResScaleBase`. The modes 1 and 2 with light bounces were checked by eye in the Cornell box and the Bistro, not measured against a truth; dynamic objects and stability in motion have not been measured either.
+- Wide depth: only measured in the game launcher, on DX11, with a still camera. Whether vegetation and characters outside of the picture get into the depth views was not tested; performance and noise with a raised limit of the screen radius were not measured; Bistro was not tested.
+- Wide depth: it does nothing in a level without a sun or with a sun that casts no shadows.
 - At the same strength the new methods darken direct light next to occluders more than the native SSDO, because the contact occlusion is stronger.
 - On low polygon curved meshes the normal detail term also sees the difference between vertex and face normals. Not checked on such meshes yet.
 

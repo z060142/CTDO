@@ -1,8 +1,458 @@
+diff --git a/Code/CryEngine/Cry3DEngine/3dEngine.cpp b/Code/CryEngine/Cry3DEngine/3dEngine.cpp
+index 2c08915a..5cf1340d 100644
+--- a/Code/CryEngine/Cry3DEngine/3dEngine.cpp
++++ b/Code/CryEngine/Cry3DEngine/3dEngine.cpp
+@@ -1146,7 +1146,8 @@ void C3DEngine::UpdateRenderingCamera(const char* szCallerName, const SRendering
+ 		{
+ 			Ang3 aAngDeg;
+ 			Vec3 vPos;
+-			int args = sscanf(pCamGoto, "%f %f %f %f %f %f", &vPos.x, &vPos.y, &vPos.z, &aAngDeg.x, &aAngDeg.y, &aAngDeg.z);
++			float fovDeg = 0.0f;
++			int args = sscanf(pCamGoto, "%f %f %f %f %f %f %f", &vPos.x, &vPos.y, &vPos.z, &aAngDeg.x, &aAngDeg.y, &aAngDeg.z, &fovDeg);
+ 			if (args >= 3)
+ 			{
+ 				Vec3 curPos = newCam.GetPosition();
+@@ -1163,6 +1164,11 @@ void C3DEngine::UpdateRenderingCamera(const char* szCallerName, const SRendering
+ 					mat.SetRotation33(Matrix33::CreateRotationXYZ(DEG2RAD(aAngDeg)));
+ 					newCam.SetMatrix(mat);
+ 				}
++				// Optional field of view, for measurements that compare views of a different extent
++				if (args >= 7 && fovDeg > 1.0f && fovDeg < 179.0f)
++				{
++					newCam.SetFrustum(newCam.GetViewSurfaceX(), newCam.GetViewSurfaceZ(), DEG2RAD(fovDeg), newCam.GetNearPlane(), newCam.GetFarPlane(), newCam.GetPixelAspectRatio());
++				}
+ 			}
+ 		}
+ 	}
+diff --git a/Code/CryEngine/Cry3DEngine/LightEntity.cpp b/Code/CryEngine/Cry3DEngine/LightEntity.cpp
+index 712f4368..cc76456b 100644
+--- a/Code/CryEngine/Cry3DEngine/LightEntity.cpp
++++ b/Code/CryEngine/Cry3DEngine/LightEntity.cpp
+@@ -259,6 +259,7 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
+ 	if (m_light.m_Flags & DLF_SUN)
+ 	{
+ 		nNextLod += UpdateGSMLightSourceCachedShadowFrustum(nDynamicLodCount, nCachedLodCount, isHeightMapAOEnabled, fDistFromView, fRadiusLastLod, passInfo);
++		nNextLod += UpdateGSMLightSourceWideDepthFrustum(nNextLod, passInfo);
+ 		nNextLod += UpdateGSMLightSourceNearestShadowFrustum(nNextLod, passInfo);
+ 	}
+ 
+@@ -267,6 +268,13 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
+ 	{
+ 		if (ShadowMapFrustum* pFr = m_pShadowMapInfo->pGSM[nLod])
+ 		{
++			// A wide depth view left over in a slot that isn't used anymore must not be drawn as a cascade of the sun
++			if (pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++			{
++				pFr->ClearUpdates(~0u);
++				pFr->ClearSamples(~0u);
++			}
++
+ 			pFr->m_eFrustumType = ShadowMapFrustum::e_GsmDynamic;
+ 			pFr->pShadowCacheData.reset();
+ 		}
+@@ -443,6 +451,174 @@ int CLightEntity::UpdateGSMLightSourceCachedShadowFrustum(int nFirstLod, int nLo
+ 	return nLod;
+ }
+ 
++// Depth around the view frustum of the camera for the occluder methods of r_ssdo (r_ssdoCTWideDepth): what their samples
++// find outside of the screen. The nearer something is to the camera the further its surroundings reach beyond the edge
++// of the screen, so the near layer covers twice the extent of the screen but only draws what is close, and the far
++// layer adds a quarter of the screen and draws further. The renderer builds the projections from the camera
++// (CShadowMapStage::GetWideDepthProjection), only the culling happens here.
++int CLightEntity::UpdateGSMLightSourceWideDepthFrustum(int nFrustumIndex, const SRenderingPassInfo& passInfo)
++{
++	CRY_ASSERT(nFrustumIndex >= 0);
++
++	static ICVar* pWideDepth = GetConsole()->GetCVar("r_ssdoCTWideDepth");
++	static ICVar* pResolution = GetConsole()->GetCVar("r_ssdoCTWideDepthResolution");
++	static ICVar* pNearDistance = GetConsole()->GetCVar("r_ssdoCTWideDepthNearDistance");
++	static ICVar* pFarDistance = GetConsole()->GetCVar("r_ssdoCTWideDepthFarDistance");
++	static ICVar* pSsdo = GetConsole()->GetCVar("r_ssdo");
++	static ICVar* pSsdoMethod = GetConsole()->GetCVar("r_ssdoMethod");
++	static ICVar* pSsdoRadius = GetConsole()->GetCVar("r_ssdoCTRadius");
++
++	int nLayerCount = 0;
++	if (pWideDepth && pResolution && pNearDistance && pFarDistance && pSsdo && pSsdoMethod && pSsdoRadius && passInfo.IsGeneralPass())
++	{
++		const int method = pSsdoMethod->GetIVal();
++		if (pSsdo->GetIVal() != 0 && (method == 1 || method == 2))
++			nLayerCount = clamp_tpl(pWideDepth->GetIVal(), 0, 2);
++	}
++
++	// The camera the renderer draws the frame with. It differs from the one of the pass while e_CameraGoto overrides
++	// the view, and the renderer builds the projection of the layers from its own.
++	const CCamera& camera = Get3DEngine()->GetRenderingCamera();
++	const float tanHalfFovY = tan_tpl(camera.GetFov() * 0.5f);
++	const float tanHalfFovX = tanHalfFovY * camera.GetProjRatio();
++
++	float kScale[2] = { 2.0f, 1.25f };
++
++	// The near layer has to reach as far beyond the screen as the sampling circle of a pixel at its edge. Close to the
++	// camera the radius of the circle is r_ssdoCTMaxScreenRadius of the screen height, which a factor of two covers up
++	// to about 0.4. Beyond that the layer grows with it (same limits as in CScreenSpaceObscuranceStage).
++	static ICVar* pMaxScreenRadius = GetConsole()->GetCVar("r_ssdoCTMaxScreenRadius");
++	if (pMaxScreenRadius && nLayerCount > 0)
++	{
++		// Radius of the circle over the depth of its pixel
++		const float apparentRadius = tanHalfFovY * clamp_tpl(pMaxScreenRadius->GetFVal(), 0.01f, 2.0f) * 2.0f;
++
++		float scale = kScale[0];
++		for (int axis = 0; axis < 2; ++axis)
++		{
++			// The circle faces the viewer: at the edge of the screen (tangent of the view angle t) it tilts towards
++			// the camera, which carries its outer samples further out
++			const float t = axis ? tanHalfFovY : tanHalfFovX;
++			const float c = sqrt_tpl(1.0f + t * t);
++			const float reach = apparentRadius * c / max(1.0f - apparentRadius * t / c, 0.05f);
++			scale = max(scale, 1.0f + reach / t);
++		}
++
++		// A perspective this wide spends its texels on the far corners, stop before it degenerates
++		const float maxScale = min(4.5f, tan_tpl(DEG2RAD(72.0f)) / tanHalfFovY);
++		kScale[0] = clamp_tpl(scale, kScale[0], max(maxScale, kScale[0]));
++	}
++
++	// The far layer on its own covers every sample of a pixel at the edge of the screen from this depth on, in units
++	// of the radius of the occlusion (the sampling circle faces the viewer, so it reaches radius / depth * sqrt(1 + t^2)
++	// further in the tangent of the view angle t, a little more as the circle tilts towards the camera).
++	// The near layer has to draw up to there, plus the radius an occluder can be behind its receiver.
++	float autoNearDistance = 0.0f;
++	if (nLayerCount > 0)
++	{
++		const float margin = kScale[1] - 1.0f;
++		float minRatio = 1.0f;
++		for (int axis = 0; axis < 2; ++axis)
++		{
++			const float t = axis ? tanHalfFovY : tanHalfFovX;
++			minRatio = min(minRatio, margin * t * sqrt_tpl(1.0f + t * t) / (1.0f + kScale[1] * t * t));
++		}
++		autoNearDistance = max(pSsdoRadius->GetFVal(), 0.01f) * (1.0f / max(minRatio, 0.01f) + 1.0f);
++	}
++
++	int nInitialized = 0;
++
++	// Every slot is always visited, so that a layer which got switched off leaves no stale frustum behind
++	for (int nLayer = 0; nLayer < 2; ++nLayer)
++	{
++		const int nSlot = nFrustumIndex + nInitialized;
++		if (nSlot >= MAX_GSM_LODS_NUM)
++			break;
++
++		ShadowMapFrustumPtr& pFr = m_pShadowMapInfo->pGSM[nSlot];
++
++		if (nLayer >= nLayerCount)
++		{
++			if (pFr && pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++			{
++				pFr->ClearUpdates(~0u);
++				pFr->ClearSamples(~0u);
++			}
++			continue;
++		}
++
++		if (!pFr)
++			pFr = new ShadowMapFrustum;
++
++		CRY_ASSERT(!pFr->pOnePassShadowView);
++
++		const float fNearDist = max(camera.GetNearPlane(), 0.05f);
++		const float fConfiguredFar = (nLayer == 0) ? pNearDistance->GetFVal() : pFarDistance->GetFVal();
++		const float fAutoFar = (nLayer == 0) ? autoNearDistance : autoNearDistance * 4.0f;
++		const float fFarDist = clamp_tpl(fConfiguredFar > 0.0f ? fConfiguredFar : fAutoFar, fNearDist + 0.5f, camera.GetFarPlane());
++		const float fWideFov = 2.0f * atan_tpl(kScale[nLayer] * tanHalfFovY);
++
++		pFr->m_eFrustumType = ShadowMapFrustum::e_WideDepth;
++		pFr->pShadowCacheData.reset();
++		pFr->RequestUpdates(1);
++		pFr->RequestSamples(1);
++		pFr->bIncrementalUpdate = false;
++		pFr->bIsMGPUCopy = false;
++		pFr->bUseShadowsPool = false;
++		pFr->bOmniDirectionalShadow = false;
++		pFr->bBlendFrustum = false;
++		pFr->fBlendVal = 1.0f;
++		pFr->fShadowFadingDist = 0.0f;
++		pFr->nShadowPoolUpdateRate = 0;
++
++		pFr->pLightOwner = m_light.m_pOwner;
++		pFr->m_Flags = m_light.m_Flags;
++		pFr->nUpdateFrameId = passInfo.GetFrameID();
++		pFr->nShadowMapLod = nSlot;
++		pFr->nWideDepthLayer = (uint8)nLayer;
++		pFr->fWideDepthScale = kScale[nLayer];
++		pFr->nTexSize = clamp_tpl(pResolution->GetIVal(), 128, 4096);
++		pFr->fRadius = m_light.m_fRadius;
++
++		// The "light" is the camera
++		pFr->vProjTranslation = camera.GetPosition() + camera.GetViewdir() * fFarDist;
++		pFr->vLightSrcRelPos = -camera.GetViewdir() * fFarDist;
++
++		pFr->fFOV = RAD2DEG(fWideFov);
++		pFr->fProjRatio = 1.0f;
++		pFr->fNearDist = fNearDist;
++		pFr->fFarDist = fFarDist;
++		pFr->fRendNear = fNearDist;
++
++		pFr->fFrustrumSize = 1.0f;
++		pFr->fWidthS = pFr->fWidthT = 1.0f;
++		pFr->fBlurS = pFr->fBlurT = 0.0f;
++
++		// The depth is turned back into positions, a bias would displace them
++		pFr->fDepthConstBias = 0.0f;
++		pFr->fDepthSlopeBias = 0.0f;
++		pFr->fDepthTestBias = 0.0f;
++		pFr->fDepthBiasClamp = 0.0f;
++
++		// Culling: the frustum of the camera with the wider field of view and the clip planes of the layer
++		CCamera& frustumCam = pFr->FrustumPlanes[0] = camera;
++		frustumCam.SetFrustum(camera.GetViewSurfaceX(), camera.GetViewSurfaceZ(), fWideFov, fNearDist, fFarDist, camera.GetPixelAspectRatio());
++		pFr->FrustumPlanes[1] = frustumCam;
++
++		Vec3 vertices[8];
++		frustumCam.GetFrustumVertices(vertices);
++		pFr->aabbCasters.Reset();
++		for (int i = 0; i < 8; ++i)
++			pFr->aabbCasters.Add(vertices[i]);
++		pFr->aabbCasters.Add(camera.GetPosition());
++
++		CollectShadowCascadeForOnePassTraversal(pFr);
++		++nInitialized;
++	}
++
++	return nInitialized;
++}
++
+ int CLightEntity::UpdateGSMLightSourceNearestShadowFrustum(int nFrustumIndex, const SRenderingPassInfo& passInfo)
+ {
+ 	CRY_ASSERT(nFrustumIndex >= 0 && nFrustumIndex < MAX_GSM_LODS_NUM);
+@@ -474,6 +650,7 @@ bool CLightEntity::IsOnePassTraversalFrustum(const ShadowMapFrustum* pFr)
+ 	  pFr->m_eFrustumType == ShadowMapFrustum::e_PerObject ||
+ 	  pFr->m_eFrustumType == ShadowMapFrustum::e_GsmCached ||
+ 	  pFr->m_eFrustumType == ShadowMapFrustum::e_HeightMapAO ||
++	  pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth ||
+ 	  pFr->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic ||
+ 	  pFr->m_eFrustumType == ShadowMapFrustum::e_GsmDynamicDistance);
+ }
+diff --git a/Code/CryEngine/Cry3DEngine/LightEntity.h b/Code/CryEngine/Cry3DEngine/LightEntity.h
+index dad0b50b..29d9d54c 100644
+--- a/Code/CryEngine/Cry3DEngine/LightEntity.h
++++ b/Code/CryEngine/Cry3DEngine/LightEntity.h
+@@ -73,6 +73,7 @@ public:
+ 	void                                 UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& passInfo);
+ 	int                                  UpdateGSMLightSourceDynamicShadowFrustum(int nDynamicLodCount, int nDistanceLodCount, float& fDistanceFromViewLastDynamicLod, float& fGSMBoxSizeLastDynamicLod, bool bFadeLastCascade, const SRenderingPassInfo& passInfo);
+ 	int                                  UpdateGSMLightSourceCachedShadowFrustum(int nFirstLod, int nLodCount, bool isHeightMapAOEnabled, float& fDistFromViewDynamicLod, float fRadiusDynamicLod, const SRenderingPassInfo& passInfo);
++	int                                  UpdateGSMLightSourceWideDepthFrustum(int nFrustumIndex, const SRenderingPassInfo& passInfo);
+ 	int                                  UpdateGSMLightSourceNearestShadowFrustum(int nFrustumIndex, const SRenderingPassInfo& passInfo);
+ 	bool                                 ProcessFrustum(int nLod, float fCamBoxSize, float fDistanceFromView, PodArray<struct SPlaneObject>& lstCastersHull, const SRenderingPassInfo& passInfo);
+ 	void                                 CollectShadowCascadeForOnePassTraversal(ShadowMapFrustum* pFr);
+diff --git a/Code/CryEngine/Cry3DEngine/ObjectsTree.cpp b/Code/CryEngine/Cry3DEngine/ObjectsTree.cpp
+index c81fcc1e..c6e03c22 100644
+--- a/Code/CryEngine/Cry3DEngine/ObjectsTree.cpp
++++ b/Code/CryEngine/Cry3DEngine/ObjectsTree.cpp
+@@ -652,9 +652,21 @@ FrustumMaskType COctreeNode::UpdateCullMask(uint32 onePassTraversalFrameId, uint
+ 		// test sun shadows hull. for cached shadows also nodes outside hull need to be rendered
+ 		if (onePassTraversalFrameId != passInfo.GetMainFrameID() && !IsAABBInsideHull(CLightEntity::GetCastersHull().GetElements(), CLightEntity::GetCastersHull().Count(), nodeBox))
+ 		{
+-			passCullMask &= kPassCullMainMask;   // cull all except main view
++			// The wide depth views (r_ssdoCTWideDepth) look from the camera, the hull swept towards the sun says nothing about them
++			FrustumMaskType keepMask = kPassCullMainMask;
++			for (uint32 n = 0, passId = n + 1, l = (uint32)shadowPasses->size(); n < l; ++n, ++passId)
++			{
++				const ShadowMapFrustum* pFr = shadowPasses->at(n).GetIRenderView()->GetShadowFrustumOwner();
++				if (pFr && pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++				{
++					keepMask |= FMBIT(passId);
++				}
++			}
++
++			passCullMask &= keepMask;   // cull all except main view and the wide depth views
+ 		}
+-		else
++
++		if ((passCullMask & ~kPassCullMainMask) != 0)
+ 		{
+ 			// test shadow frustums
+ 			for (uint32 n = 0, passId = n + 1, l = (uint32)shadowPasses->size(); n < l; ++n, ++passId)
+@@ -2714,7 +2726,12 @@ void COctreeNode::RenderObjectIntoShadowViews(const SRenderingPassInfo& passInfo
+ {
+ 	CRY_ASSERT(!passInfoGeneral.IsShadowPass(), "RenderObjectIntoShadowViews expects to get a general pass as input.");
+ 
+-	if (IsShadowCaster(pObj) &&
++	// The wide depth views (r_ssdoCTWideDepth) stand in for the depth buffer around the screen. They take what the camera
++	// would see there, which doesn't depend on whether an object casts a shadow.
++	const bool bShadowCaster = IsShadowCaster(pObj);
++	const bool bWideDepthCaster = IsWideDepthCaster(pObj, bShadowCaster);
++
++	if ((bShadowCaster || bWideDepthCaster) &&
+ 	    (passCullMask & ~kPassCullMainMask) != 0 &&
+ 	    pObj->m_fWSMaxViewDist > fMinShadowCasterViewDist &&
+ 	    fEntDistance < pObj->m_fWSMaxViewDist * GetCVars()->e_ShadowsCastViewDistRatio)
+@@ -2732,6 +2749,20 @@ void COctreeNode::RenderObjectIntoShadowViews(const SRenderingPassInfo& passInfo
+ 			const ShadowMapFrustum* pFr = passInfoShadow.GetIRenderView()->GetShadowFrustumOwner();
+ 			bool bMarkedForTraversal = (pObj->m_onePassTraversalFrameId == passInfoGeneral.GetMainFrameID());
+ 
++			if (pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++			{
++				if (bWideDepthCaster)
++				{
++					passInfoShadow.GetRendItemSorter().IncreaseObjectCounter();
++					Get3DEngine()->RenderRenderNode_ShadowPass(pObj, passInfoShadow);
++				}
++
++				continue;
++			}
++
++			if (!bShadowCaster)
++				continue;
++
+ 			if (bMarkedForTraversal)
+ 			{
+ 				bool bHasPerObjectShadow = GetCVars()->e_ShadowsPerObject && gEnv->p3DEngine->GetPerObjectShadow(pObj);
+@@ -2771,6 +2802,31 @@ bool COctreeNode::IsShadowCaster(IRenderNode* pObj)
+ 	return (renderFlags & ERF_CASTSHADOWMAPS) && (pObj->GetRenderNodeType() != eERType_Light) && !(renderFlags & skipShadowCastersRndFlags);
+ }
+ 
++///////////////////////////////////////////////////////////////////////////////
++bool COctreeNode::IsWideDepthCaster(IRenderNode* pObj, bool bShadowCaster)
++{
++	// Not what the camera doesn't get to see either
++	const auto skipRndFlags = ERF_HIDDEN | ERF_HIDDEN_FROM_CAMERA | ERF_COLLISION_PROXY | ERF_RAYCAST_PROXY | ERF_STATIC_INSTANCING;
++	if (pObj->GetRndFlags() & skipRndFlags)
++		return false;
++
++	if (bShadowCaster)
++		return true;
++
++	// Without a shadow only the kinds of nodes that are solid geometry
++	switch (pObj->GetRenderNodeType())
++	{
++	case eERType_Brush:
++	case eERType_MovableBrush:
++	case eERType_Vegetation:
++	case eERType_Character:
++		return true;
++
++	default:
++		return false;
++	}
++}
++
+ ///////////////////////////////////////////////////////////////////////////////
+ void COctreeNode::RenderDecalsAndRoads(TDoublyLinkedList<IRenderNode>* lstObjects, const FrustumMaskType passCullMask, int nRenderMask, const Vec3& vAmbColor, const bool bOcNodeCompletelyInFrustum, const SRenderingPassInfo& passInfo)
+ {
+diff --git a/Code/CryEngine/Cry3DEngine/ObjectsTree.h b/Code/CryEngine/Cry3DEngine/ObjectsTree.h
+index 6e72b816..c7ab3236 100644
+--- a/Code/CryEngine/Cry3DEngine/ObjectsTree.h
++++ b/Code/CryEngine/Cry3DEngine/ObjectsTree.h
+@@ -382,6 +382,7 @@ public:
+ 
+ 	static void              RenderObjectIntoShadowViews(const SRenderingPassInfo& passInfo, float fEntDistance, IRenderNode* pObj, const AABB& objBox, const FrustumMaskType passCullMask);
+ 	static bool              IsShadowCaster(IRenderNode* pObj);
++	static bool              IsWideDepthCaster(IRenderNode* pObj, bool bShadowCaster);
+ 	void                     InvalidateCachedShadowData();
+ 	void                     ActivateObjectsLayer(uint16 nLayerId, bool bActivate, bool bPhys, IGeneralMemoryHeap* pHeap, const AABB& layerBox);
+ 	void                     GetLayerMemoryUsage(uint16 nLayerId, ICrySizer* pSizer, int* pNumBrushes, int* pNumDecals);
+diff --git a/Code/CryEngine/Cry3DEngine/cvars.cpp b/Code/CryEngine/Cry3DEngine/cvars.cpp
+index 2cfb3c97..24ef3e5c 100644
+--- a/Code/CryEngine/Cry3DEngine/cvars.cpp
++++ b/Code/CryEngine/Cry3DEngine/cvars.cpp
+@@ -1116,7 +1116,7 @@ void CVars::Init()
+ 	                                         "Show only items containing specified text");
+ 
+ 	e_CameraGoto = REGISTER_STRING("e_CameraGoto", "0", VF_CHEAT,
+-	                               "Move cameras to a certain pos/angle");
++	                               "Move cameras to a certain pos/angle: x y z pitch roll yaw [vertical field of view in degrees]");
+ 	e_DebugDrawFilter = REGISTER_STRING("e_DebugDrawFilter", "", VF_NULL,
+ 	                                    "Show a specified text on DebugDraw");
+ 
+diff --git a/Code/CryEngine/Cry3DEngine/terrain.cpp b/Code/CryEngine/Cry3DEngine/terrain.cpp
+index f1cec3f1..043ebc57 100644
+--- a/Code/CryEngine/Cry3DEngine/terrain.cpp
++++ b/Code/CryEngine/Cry3DEngine/terrain.cpp
+@@ -37,7 +37,21 @@ void CTerrain::CheckVis(const SRenderingPassInfo& passInfo, FrustumMaskType pass
+ 	FUNCTION_PROFILER_3DENGINE;
+ 
+ 	if (!Get3DEngine()->m_bSunShadowsFromTerrain)
+-		passCullMask &= kPassCullMainMask;
++	{
++		// The wide depth views (r_ssdoCTWideDepth) are no shadow maps, the terrain around the screen occludes like anything else
++		FrustumMaskType keepMask = kPassCullMainMask;
++		if (const std::vector<SRenderingPassInfo>* pShadowPasses = passInfo.GetShadowPasses())
++		{
++			for (uint32 n = 0, passId = 1, l = (uint32)pShadowPasses->size(); n < l; ++n, ++passId)
++			{
++				const ShadowMapFrustum* pFr = pShadowPasses->at(n).GetIRenderView()->GetShadowFrustumOwner();
++				if (pFr && pFr->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++					keepMask |= FMBIT(passId);
++			}
++		}
++
++		passCullMask &= keepMask;
++	}
+ 
+ 	if (passInfo.IsGeneralPass())
+ 		m_fDistanceToSectorWithWater = OCEAN_IS_VERY_FAR_AWAY;
+diff --git a/Code/CryEngine/Cry3DEngine/terrain_sector_render.cpp b/Code/CryEngine/Cry3DEngine/terrain_sector_render.cpp
+index d12ac2f8..c1d1ca91 100644
+--- a/Code/CryEngine/Cry3DEngine/terrain_sector_render.cpp
++++ b/Code/CryEngine/Cry3DEngine/terrain_sector_render.cpp
+@@ -413,7 +413,15 @@ void CTerrainNode::DrawArray(const SRenderingPassInfo& passInfo)
+ 		vScale.z = 1.f;
+ 		const auto objMat = Matrix34::CreateScale(vScale, Vec3{ static_cast<float>(m_nOriginX), static_cast<float>(m_nOriginY), 0.0f });
+ 
+-		CLodValue lodValue(3, 0, 3);
++		// The shadow maps get the terrain lowered against shadow acne (e_TerrainMeshInstancingShadowBias). The wide depth
++		// views (r_ssdoCTWideDepth) stand in for the depth buffer and need it where it is. The offset is part of the
++		// render object, so they use one of their own. It has to stay negative: that is what makes the shader read
++		// the height from the elevation texture.
++		const ShadowMapFrustum* pShadowFrustum = passInfo.IsShadowPass() ? passInfo.GetIRenderView()->GetShadowFrustumOwner() : nullptr;
++		const bool bWideDepth = pShadowFrustum && pShadowFrustum->m_eFrustumType == ShadowMapFrustum::e_WideDepth;
++		const int nRenderObjectSlot = bWideDepth ? 4 : 3;
++
++		CLodValue lodValue(nRenderObjectSlot, 0, nRenderObjectSlot);
+ 		if (!GetObjManager()->AddOrCreatePersistentRenderObject(pTempData, pTerrainRenderObject, &lodValue, objMat, passInfo))
+ 		{
+ 			pTerrainRenderObject->m_pRenderNode = this;
+@@ -424,7 +432,7 @@ void CTerrainNode::DrawArray(const SRenderingPassInfo& passInfo)
+ 
+ 			pTerrainRenderObject->m_nTextureID = -(int)m_nTexSet.nSlot0 - 1;
+ 			pTerrainRenderObject->m_data.m_pTerrainSectorTextureInfo = &m_nTexSet;
+-			pTerrainRenderObject->m_data.m_fMaxViewDistance = min(-0.01f, -GetCVars()->e_TerrainMeshInstancingShadowBias * powf(2.f, (float)m_nTreeLevel));
++			pTerrainRenderObject->m_data.m_fMaxViewDistance = bWideDepth ? -0.001f : min(-0.01f, -GetCVars()->e_TerrainMeshInstancingShadowBias * powf(2.f, (float)m_nTreeLevel));
+ 
+ 			pRenderMesh->SetCustomTexID(m_nTexSet.nTex0);
+ 
+diff --git a/Code/CryEngine/RenderDll/Common/RenderView.cpp b/Code/CryEngine/RenderDll/Common/RenderView.cpp
+index ceecef7f..eeb98d84 100644
+--- a/Code/CryEngine/RenderDll/Common/RenderView.cpp
++++ b/Code/CryEngine/RenderDll/Common/RenderView.cpp
+@@ -2662,6 +2662,9 @@ void CRenderView::SShadows::CreateFrustumGroups()
+ 		case ShadowMapFrustum::e_HeightMapAO:
+ 			m_frustumsByType[eShadowFrustumRenderType_HeightmapAO].push_back(&fr);
+ 			break;
++		case ShadowMapFrustum::e_WideDepth:
++			m_frustumsByType[eShadowFrustumRenderType_WideDepth].push_back(&fr);
++			break;
+ 		case ShadowMapFrustum::e_Nearest:
+ 		case ShadowMapFrustum::e_PerObject:
+ 			if (fr.pFrustum->ShouldSample())
+diff --git a/Code/CryEngine/RenderDll/Common/RenderView.h b/Code/CryEngine/RenderDll/Common/RenderView.h
+index c83283c7..46a7e56d 100644
+--- a/Code/CryEngine/RenderDll/Common/RenderView.h
++++ b/Code/CryEngine/RenderDll/Common/RenderView.h
+@@ -100,6 +100,7 @@ public:
+ 		eShadowFrustumRenderType_SunDynamic  = 2,
+ 		eShadowFrustumRenderType_LocalLight  = 3,
+ 		eShadowFrustumRenderType_Custom      = 4,
++		eShadowFrustumRenderType_WideDepth   = 5,
+ 
+ 		eShadowFrustumRenderType_Count,
+ 		eShadowFrustumRenderType_First = eShadowFrustumRenderType_SunCached
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..4ef2162b 100644
+index 1a546f0f..8819f846 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-@@ -382,6 +382,25 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
+@@ -382,6 +382,29 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
  float CRendererCVars::CV_r_ssdoAmountDirect;
  float CRendererCVars::CV_r_ssdoAmountAmbient;
  float CRendererCVars::CV_r_ssdoAmountReflection;
@@ -17,6 +467,10 @@ index 1a546f0f..4ef2162b 100644
 +float CRendererCVars::CV_r_ssdoCTDetail;
 +float CRendererCVars::CV_r_ssdoCTRadius;
 +float CRendererCVars::CV_r_ssdoCTMaxScreenRadius;
++int CRendererCVars::CV_r_ssdoCTWideDepth;
++int CRendererCVars::CV_r_ssdoCTWideDepthResolution;
++float CRendererCVars::CV_r_ssdoCTWideDepthNearDistance;
++float CRendererCVars::CV_r_ssdoCTWideDepthFarDistance;
 +float CRendererCVars::CV_r_ssdoCTBackfaceBoost;
 +float CRendererCVars::CV_r_ssdoCTAmountDirect;
 +float CRendererCVars::CV_r_ssdoCTAmountReflection;
@@ -28,7 +482,7 @@ index 1a546f0f..4ef2162b 100644
  
  int CRendererCVars::CV_r_dof;
  int CRendererCVars::CV_r_DofMode;
-@@ -1597,9 +1616,80 @@ void CRendererCVars::InitCVars()
+@@ -1597,9 +1620,101 @@ void CRendererCVars::InitCVars()
  	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMin", CV_r_ssdoRadiusMin, 0.04f, VF_NULL, "Min clamped SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMax", CV_r_ssdoRadiusMax, 0.20f, VF_NULL, "Max clamped SSDO radius");
@@ -51,7 +505,10 @@ index 1a546f0f..4ef2162b 100644
 +	               "6 - World space normal as stored in the GBuffer\n"
 +	               "9 - Constant 0.5 (calibration)\n"
 +	               "10 - Sky visibility of the voxel GI (e_svoTI_IntegrationMode 0), as it multiplies the ambient lighting\n"
-+	               "11 - The same at half the brightness (the voxel GI outputs more than 1 in places)");
++	               "11 - The same at half the brightness (the voxel GI outputs more than 1 in places)\n"
++	               "12/13 - Near and far layer of r_ssdoCTWideDepth stretched over the screen: depth, 16 m is white, red where empty\n"
++	               "14 - Depth of the screen on the same scale\n"
++	               "15/16 - The layers as the sampling looks them up at the positions of the screen, has to match 14");
 +	REGISTER_CVAR3("r_ssdoCTQuality", CV_r_ssdoCTQuality, 2, VF_NULL,
 +	               "Samples per pixel for r_ssdoMethod 1 and 2\n"
 +	               "0 - 8 samples\n"
@@ -83,7 +540,25 @@ index 1a546f0f..4ef2162b 100644
 +	               "against the geometry sees less of the hemisphere, the geometry itself covers the rest.\n"
 +	               "1 is the analytic amount, 0 turns it off, 3 is about what the native SSDO shows");
 +	REGISTER_CVAR3("r_ssdoCTRadius", CV_r_ssdoCTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
-+	REGISTER_CVAR3("r_ssdoCTMaxScreenRadius", CV_r_ssdoCTMaxScreenRadius, 0.3f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
++	REGISTER_CVAR3("r_ssdoCTMaxScreenRadius", CV_r_ssdoCTMaxScreenRadius, 0.3f, VF_NULL,
++	               "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3 [0.01..2].\n"
++	               "Close to the camera this is what limits the radius, not r_ssdoCTRadius: occlusion from further away\n"
++	               "than the limit allows disappears when getting closer. Values above 0.4 need r_ssdoCTWideDepth,\n"
++	               "whose near layer grows with the limit.");
++	REGISTER_CVAR3("r_ssdoCTWideDepth", CV_r_ssdoCTWideDepth, 0, VF_NULL,
++	               "Depth around the screen for r_ssdoMethod 1 and 2, so that occluders outside of the picture count as well.\n"
++	               "Drawn from the camera with a wider field of view, as far as the distances below. Needs a sun with shadows.\n"
++	               "0: off\n"
++	               "1: near layer, twice the extent of the screen\n"
++	               "2: near layer and a far layer with 1.25 times the extent of the screen");
++	REGISTER_CVAR3("r_ssdoCTWideDepthResolution", CV_r_ssdoCTWideDepthResolution, 1024, VF_NULL,
++	               "Resolution of each layer of r_ssdoCTWideDepth");
++	REGISTER_CVAR3("r_ssdoCTWideDepthNearDistance", CV_r_ssdoCTWideDepthNearDistance, 0.0f, VF_NULL,
++	               "How far the near layer of r_ssdoCTWideDepth draws, in meters.\n"
++	               "0: from where the far layer alone covers all samples, about 10 times r_ssdoCTRadius");
++	REGISTER_CVAR3("r_ssdoCTWideDepthFarDistance", CV_r_ssdoCTWideDepthFarDistance, 0.0f, VF_NULL,
++	               "How far the far layer of r_ssdoCTWideDepth draws, in meters.\n"
++	               "0: four times the distance of the near layer");
 +	REGISTER_CVAR3("r_ssdoCTAmountDirect", CV_r_ssdoCTAmountDirect, 1.8f, VF_NULL, "Strength of occlusion applied to light sources for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoCTAmountReflection", CV_r_ssdoCTAmountReflection, 1.8f, VF_NULL, "Strength of occlusion applied to probe specular for r_ssdoMethod 1 to 3");
 +	REGISTER_CVAR3("r_ssdoCTBackfaceBoost", CV_r_ssdoCTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
@@ -112,10 +587,10 @@ index 1a546f0f..4ef2162b 100644
  	REGISTER_CVAR3("r_DepthOfField", CV_r_dof, DOF_DEFAULT_VAL, VF_NULL,
  	               "Enables depth of field.\n"
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.h b/Code/CryEngine/RenderDll/Common/RendererCVars.h
-index 44843a08..399e3f8f 100644
+index 44843a08..c92afb28 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.h
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.h
-@@ -588,6 +588,25 @@ public:
+@@ -588,6 +588,29 @@ public:
  	static float CV_r_ssdoAmountDirect;
  	static float CV_r_ssdoAmountAmbient;
  	static float CV_r_ssdoAmountReflection;
@@ -130,6 +605,10 @@ index 44843a08..399e3f8f 100644
 +	static float CV_r_ssdoCTDetail;
 +	static float CV_r_ssdoCTRadius;
 +	static float CV_r_ssdoCTMaxScreenRadius;
++	static int   CV_r_ssdoCTWideDepth;
++	static int   CV_r_ssdoCTWideDepthResolution;
++	static float CV_r_ssdoCTWideDepthNearDistance;
++	static float CV_r_ssdoCTWideDepthFarDistance;
 +	static float CV_r_ssdoCTBackfaceBoost;
 +	static float CV_r_ssdoCTAmountDirect;
 +	static float CV_r_ssdoCTAmountReflection;
@@ -141,6 +620,44 @@ index 44843a08..399e3f8f 100644
  
  	static int   CV_r_CustomResMaxSize;
  	static int   CV_r_CustomResWidth;
+diff --git a/Code/CryEngine/RenderDll/Common/Shadow_Renderer.h b/Code/CryEngine/RenderDll/Common/Shadow_Renderer.h
+index 3ee77d61..463e91a9 100644
+--- a/Code/CryEngine/RenderDll/Common/Shadow_Renderer.h
++++ b/Code/CryEngine/RenderDll/Common/Shadow_Renderer.h
+@@ -39,6 +39,7 @@ struct ShadowMapFrustum : public CMultiThreadRefCount
+ 		e_HeightMapAO        = 3,
+ 		e_Nearest            = 4,
+ 		e_PerObject          = 5,
++		e_WideDepth          = 6, // depth around the view frustum for the occluders of r_ssdoMethod 1 to 3 (r_ssdoCTWideDepth), not a shadow map
+ 
+ 		e_NumTypes
+ 	};
+@@ -152,6 +153,8 @@ public:
+ 	IRenderViewPtr                  pOnePassShadowView;           // if one-pass octree traversal is used this view is allocated and filled by 3DEngine
+ 	int                             nShadowMapLod;                // currently use as GSMLod, can be used as cubemap side, -1 means this variable is not used
+ 	int                             nShadowCacheLod;
++	uint8                           nWideDepthLayer = 0;          // e_WideDepth only: 0 is the near layer, 1 the far one
++	float                           fWideDepthScale = 1.0f;       // e_WideDepth only: extent of the layer relative to the view frustum of the camera
+ 	uint32                          m_Flags;
+ 
+ 	// Render view that is used to accumulate items for this frustum.
+diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp
+index 74a619fa..fd42e999 100644
+--- a/Code/CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp
++++ b/Code/CryEngine/RenderDll/XRenderD3D9/D3DShadows.cpp
+@@ -378,6 +378,12 @@ bool CD3D9Renderer::PrepareShadowGenForFrustum(CRenderView* pRenderView, CRender
+ 					pCurFrustum->fWidthS *= pCurFrustum->nTextureWidth / (lsBounds.max.x - lsBounds.min.x);
+ 					pCurFrustum->fWidthT *= pCurFrustum->nTextureHeight / (lsBounds.max.y - lsBounds.min.y);
+ 				}
++				else if (pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++				{
++					// Built from the view of the camera once that is final, see CShadowMapStage::PrepareShadowPassForFrustum
++					pCurFrustum->mLightViewMatrix.SetIdentity();
++					pCurFrustum->mLightProjMatrix.SetIdentity();
++				}
+ 				else if (pCurFrustum->m_eFrustumType != ShadowMapFrustum::e_HeightMapAO)
+ 				{
+ 					Matrix44 ident(IDENTITY);
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp
 index 37d626f5..4626dfb3 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/D3D_SVO.cpp
@@ -212,10 +729,18 @@ index 37d626f5..4626dfb3 100644
  }
  
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..98de3b6b 100644
+index b30b0e9a..dfdf8608 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-@@ -27,7 +27,8 @@ void CScreenSpaceObscuranceStage::Update()
+@@ -6,6 +6,7 @@
+ #include "D3DPostProcess.h"
+ #include "D3D_SVO.h"
+ #include "GraphicsPipeline/HeightMapAO.h"
++#include "GraphicsPipeline/ShadowMap.h"
+ #include "GraphicsPipeline/TiledShading.h"
+ 
+ struct ObscuranceConstants
+@@ -27,7 +28,8 @@ void CScreenSpaceObscuranceStage::Update()
  {
  	if (CRendererCVars::CV_r_ssdo)
  	{
@@ -225,7 +750,7 @@ index b30b0e9a..98de3b6b 100644
  
  		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsBent, Clr_Median);
  		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput], Clr_Median);
-@@ -38,7 +39,8 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -38,7 +40,8 @@ void CScreenSpaceObscuranceStage::Execute()
  {
  	PROFILE_LABEL_SCOPE("DIRECTIONAL_OCC");
  
@@ -235,7 +760,7 @@ index b30b0e9a..98de3b6b 100644
  	CTexture* CRendererResources__s_ptexSceneSpecular = m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput];
  
  	CShader* pShader = CShaderMan::s_shDeferredShading;
-@@ -47,6 +49,11 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -47,6 +50,11 @@ void CScreenSpaceObscuranceStage::Execute()
  	const bool bHMAOEnabled = (heightMapAO != nullptr) && (CRendererCVars::CV_r_HeightMapAO > 0);
  
  	// Obscurance generation
@@ -247,7 +772,7 @@ index b30b0e9a..98de3b6b 100644
  	{
  		uint64 rtMask = 0;
  		rtMask |= CRendererCVars::CV_r_ssdoHalfRes ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
-@@ -133,7 +140,11 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -133,7 +141,11 @@ void CScreenSpaceObscuranceStage::Execute()
  	}
  
  	// Filtering pass
@@ -260,7 +785,7 @@ index b30b0e9a..98de3b6b 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +194,701 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +195,814 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -462,6 +987,81 @@ index b30b0e9a..98de3b6b 100644
 +	return bReady;
 +}
 +
++int CScreenSpaceObscuranceStage::ExecuteWideDepthPack(const SRenderViewInfo& viewInfo, const Vec4& prepassParams, Vec4 layerParams[kMaxWideLayers], CTexture* pLayerTex[kMaxWideLayers])
++{
++	if (CRendererCVars::CV_r_ssdoCTWideDepth <= 0)
++		return 0;
++
++	const ShadowMapFrustum* pFrustums[kMaxWideLayers] = {};
++	for (const auto& pFrustumToRender : RenderView()->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_WideDepth))
++	{
++		const ShadowMapFrustum* pFrustum = pFrustumToRender->pFrustum;
++
++		// Without a pass of its own the frustum is left with the empty far plane texture
++		if (pFrustum && pFrustum->nWideDepthLayer < kMaxWideLayers && pFrustum->pDepthTex &&
++		    pFrustum->pDepthTex != CRendererResources::s_ptexFarPlane && CTexture::IsTextureExist(pFrustum->pDepthTex))
++		{
++			pFrustums[pFrustum->nWideDepthLayer] = pFrustum;
++		}
++	}
++
++	static CCryNameR screenSizeName("CORTAO_ScreenSize");
++	static CCryNameR prepassParamsName("CORTAO_PrepassParams");
++	static CCryNameR unprojectParamsName("CORTAO_UnprojectParams");
++	static CCryNameR wideParamsName("CORTAO_WideParams");
++
++	// The far layer adds to the near one, it is never used alone
++	int numLayers = 0;
++	for (; numLayers < kMaxWideLayers && pFrustums[numLayers]; ++numLayers)
++	{
++		const ShadowMapFrustum& frustum = *pFrustums[numLayers];
++		CTexture* pDepthTex = frustum.pDepthTex;
++		const int size = pDepthTex->GetWidth();
++
++		_smart_ptr<CTexture>& pPackedTex = m_pTexWidePacked[numLayers];
++		if (!pPackedTex)
++		{
++			const std::string texName = "$SsdoWidePacked" + std::to_string(numLayers) + m_graphicsPipeline.GetUniqueIdentifierName();
++			pPackedTex = CTexture::GetOrCreateRenderTarget(texName.c_str(), size, size, Clr_Empty, eTT_2D, FT_DONT_STREAM | FT_NOMIPS, eTF_Unknown);
++		}
++		if (pPackedTex->Invalidate(size, size, eTF_R32F) || !CTexture::IsTextureExist(pPackedTex))
++			pPackedTex->CreateRenderTarget(eTF_R32F, Clr_Empty);
++		if (!CTexture::IsTextureExist(pPackedTex))
++			break;
++
++		CFullscreenPass& pass = m_passWidePack[numLayers];
++		if (pass.IsDirty(pDepthTex->GetTextureID(), pPackedTex->GetTextureID(), size))
++		{
++			static CCryNameTSCRC techWidePrepass("CORTAO_WidePrepass");
++
++			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
++			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
++			pass.SetTechnique(CShaderMan::s_shDeferredShading, techWidePrepass, 0);
++			pass.SetRenderTarget(0, pPackedTex);
++			pass.SetState(GS_NODEPTHTEST);
++			pass.SetTexture(1, pDepthTex);
++		}
++
++		// The layer shares the view space of the camera, only the field of view differs
++		const Matrix44A proj = CShadowMapStage::GetWideDepthProjection(viewInfo, frustum);
++		const float invProjX = 1.0f / proj.m00;
++		const float invProjY = 1.0f / proj.m11;
++
++		pass.BeginConstantUpdate();
++		pass.SetConstant(screenSizeName, Vec4(float(size), float(size), 1.0f / float(size), 1.0f / float(size)), eHWSC_Pixel);
++		pass.SetConstant(prepassParamsName, prepassParams, eHWSC_Pixel);
++		pass.SetConstant(unprojectParamsName, Vec4(2.0f * invProjX, -2.0f * invProjY, -invProjX, invProjY), eHWSC_Pixel);
++		// Depth of the projection d to view depth: near * far / (far - d * (far - near))
++		pass.SetConstant(wideParamsName, Vec4(frustum.fNearDist * frustum.fFarDist, frustum.fFarDist, frustum.fFarDist - frustum.fNearDist, 0.0f), eHWSC_Pixel);
++		pass.Execute();
++
++		layerParams[numLayers] = Vec4(0.5f * proj.m00, -0.5f * proj.m11, frustum.fFarDist, float(size));
++		pLayerTex[numLayers] = pPackedTex;
++	}
++
++	return numLayers;
++}
++
 +void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex)
 +{
 +	PROFILE_LABEL_SCOPE("SSDO_OCCLUDERS");
@@ -518,6 +1118,9 @@ index b30b0e9a..98de3b6b 100644
 +	static CCryNameR patternParamsName("CORTAO_PatternParams");
 +	static CCryNameR hmaoParamsName("CORTAO_HMAOParams");
 +	static CCryNameR gtParamsName("CORTDO_Params");
++	static CCryNameR wideParamsName("CORTAO_WideParams");
++	static CCryNameR wideLayer0Name("CORTAO_WideLayer0");
++	static CCryNameR wideLayer1Name("CORTAO_WideLayer1");
 +
 +	// Pack linear depth and view space normals
 +	{
@@ -592,7 +1195,10 @@ index b30b0e9a..98de3b6b 100644
 +	const Vec4 unprojectParams(2.0f * invProjX, -2.0f * invProjY, (projMat.m20 - 1.0f) * invProjX, (projMat.m21 + 1.0f) * invProjY);
 +	const Vec4 projectParams(0.5f * projMat.m00, -0.5f * projMat.m11, 0.5f * projMat.m20 - 0.5f, -0.5f * projMat.m21 - 0.5f);
 +
-+	const float maxScreenRadius = clamp_tpl(CRendererCVars::CV_r_ssdoCTMaxScreenRadius, 0.01f, 0.5f);
++	// More than half of the screen height only makes sense with r_ssdoCTWideDepth: without it most of the samples
++	// of such a circle leave the screen. The near layer of the wide depth grows with this limit, see
++	// CLightEntity::UpdateGSMLightSourceWideDepthFrustum.
++	const float maxScreenRadius = clamp_tpl(CRendererCVars::CV_r_ssdoCTMaxScreenRadius, 0.01f, 2.0f);
 +	const float maxApparentRadius = invProjY * maxScreenRadius * 2.0f;
 +	const float mipBias = -4.0f;
 +
@@ -607,6 +1213,16 @@ index b30b0e9a..98de3b6b 100644
 +		ExecuteReference(screenSize, unprojectParams, projectParams, radiusParams, viewInfo[0].farClipPlane, viewInfo[0].cameraProjMatrix);
 +		return;
 +	}
++
++	// Depth around the screen for the samples that leave it. Without any layer the textures still have to be bound.
++	Vec4 wideLayerParams[kMaxWideLayers] = { Vec4(ZERO), Vec4(ZERO) };
++	CTexture* pWideLayerTex[kMaxWideLayers] = { CRendererResources::s_ptexBlack, CRendererResources::s_ptexBlack };
++	const int numWideLayers = ExecuteWideDepthPack(viewInfo[0], prepassParams, wideLayerParams, pWideLayerTex);
++
++	// For the debug view of the layers
++	m_wideDebugUnprojectParams = unprojectParams;
++	m_wideDebugLayerParams[0] = wideLayerParams[0];
++	m_wideDebugLayerParams[1] = wideLayerParams[1];
 +
 +	// 16x16 interleaved pattern with two filter passes, or 4x4 with a single pass.
 +	// Measured without temporal AA, the 16 strata of the 4x4 pattern leave about 2.5 times the noise of the 16x16 pattern
@@ -663,7 +1279,10 @@ index b30b0e9a..98de3b6b 100644
 +		const int hmaoDepthTexID = pHMAODepthTex ? pHMAODepthTex->GetTextureID() : -1;
 +		const int hmaoTexID = pHMAOTex ? pHMAOTex->GetTextureID() : -1;
 +
-+		if (pass.IsDirty(rtMask, m_pTexPackedData->GetTextureID(), pSamplingTex->GetTextureID(), width, height, hmaoDepthTexID, hmaoTexID, pMasksTex ? pMasksTex->GetTextureID() : -1))
++		// One value for both wide depth layers, the pass only takes so many
++		const int wideTexIDs = pWideLayerTex[0]->GetTextureID() * 65536 + pWideLayerTex[1]->GetTextureID();
++
++		if (pass.IsDirty(rtMask, m_pTexPackedData->GetTextureID(), pSamplingTex->GetTextureID(), width, height, hmaoDepthTexID, hmaoTexID, pMasksTex ? pMasksTex->GetTextureID() : -1, wideTexIDs))
 +		{
 +			static CCryNameTSCRC techCortaoSampling("CORTAO_Sampling");
 +			static CCryNameTSCRC techGTSampling("CORTDO_Sampling");
@@ -683,6 +1302,8 @@ index b30b0e9a..98de3b6b 100644
 +			// height map AO stage stop being valid when r_HeightMapAO is switched off, which then keeps the whole pass
 +			// from being drawn.
 +			pass.SetTexture(1, pLinearDepthTex);
++			pass.SetTexture(5, pWideLayerTex[0]);
++			pass.SetTexture(6, pWideLayerTex[1]);
 +			pass.SetTexture(11, bHMAOEnabled ? pHMAODepthTex : CRendererResources::s_ptexWhite);
 +			pass.SetTexture(12, bHMAOEnabled ? pHMAOTex : CRendererResources::s_ptexWhite);
 +			pass.SetSampler(0, EDefaultSamplerStates::PointClamp);
@@ -701,6 +1322,9 @@ index b30b0e9a..98de3b6b 100644
 +		pass.SetConstant(radiusParamsName, radiusParams, eHWSC_Pixel);
 +		pass.SetConstant(occluderParamsName, occluderParams, eHWSC_Pixel);
 +		pass.SetConstant(patternParamsName, Vec4(bLargePattern ? 1.0f : 0.0f, coarseStratum, 0.0f, 0.0f), eHWSC_Pixel);
++		pass.SetConstant(wideParamsName, Vec4(float(numWideLayers), 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
++		pass.SetConstant(wideLayer0Name, wideLayerParams[0], eHWSC_Pixel);
++		pass.SetConstant(wideLayer1Name, wideLayerParams[1], eHWSC_Pixel);
 +
 +		if (bGT)
 +			pass.SetConstant(gtParamsName, Vec4(float(clamp_tpl(CRendererCVars::CV_r_ssdoCTOverlap, 0, 2)), bWriteMasks ? 1.0f : 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
@@ -949,6 +1573,13 @@ index b30b0e9a..98de3b6b 100644
 +		m_passDebugView.SetTexture(6, pVoxelGITex);
 +	}
 +
++	// r_ssdoDebug 12 and 13: the layers of r_ssdoCTWideDepth
++	for (int layer = 0; layer < kMaxWideLayers; ++layer)
++	{
++		CTexture* pWideTex = CTexture::IsTextureExist(m_pTexWidePacked[layer]) ? m_pTexWidePacked[layer].get() : CRendererResources::s_ptexBlack;
++		m_passDebugView.SetTexture(7 + layer, pWideTex);
++	}
++
 +	static CCryNameR debugParamsName("SSDO_DebugParams");
 +
 +	// x: mode, y: ambient amount, zw: source pixels per output pixel
@@ -958,12 +1589,19 @@ index b30b0e9a..98de3b6b 100644
 +		float(pSrcTex->GetWidth()) / float(pOutputTex->GetWidth()),
 +		float(pSrcTex->GetHeight()) / float(pOutputTex->GetHeight()));
 +
++	static CCryNameR unprojectParamsName("CORTAO_UnprojectParams");
++	static CCryNameR wideLayer0Name("CORTAO_WideLayer0");
++	static CCryNameR wideLayer1Name("CORTAO_WideLayer1");
++
 +	m_passDebugView.BeginConstantUpdate();
 +	m_passDebugView.SetConstant(debugParamsName, debugParams, eHWSC_Pixel);
++	m_passDebugView.SetConstant(unprojectParamsName, m_wideDebugUnprojectParams, eHWSC_Pixel);
++	m_passDebugView.SetConstant(wideLayer0Name, m_wideDebugLayerParams[0], eHWSC_Pixel);
++	m_passDebugView.SetConstant(wideLayer1Name, m_wideDebugLayerParams[1], eHWSC_Pixel);
 +	m_passDebugView.Execute();
 +}
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
-index c24b086b..097ba68b 100644
+index c24b086b..307f2510 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 @@ -6,11 +6,22 @@
@@ -989,7 +1627,7 @@ index c24b086b..097ba68b 100644
  	CScreenSpaceObscuranceStage(CGraphicsPipeline& graphicsPipeline)
  		: CGraphicsPipelineStage(graphicsPipeline)
  		, m_passObscurance(&graphicsPipeline)
-@@ -18,19 +29,73 @@ public:
+@@ -18,19 +29,80 @@ public:
  		, m_passAlbedoDownsample0(&graphicsPipeline)
  		, m_passAlbedoDownsample1(&graphicsPipeline)
  		, m_passAlbedoDownsample2(&graphicsPipeline)
@@ -1010,14 +1648,16 @@ index c24b086b..097ba68b 100644
 +			pass.SetGraphicsPipeline(&graphicsPipeline);
 +		for (auto& pass : m_passTemporal)
 +			pass.SetGraphicsPipeline(&graphicsPipeline);
++		for (auto& pass : m_passWidePack)
++			pass.SetGraphicsPipeline(&graphicsPipeline);
 +	}
- 
--	bool IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
--	bool IsObscuring() const { return CRendererCVars::CV_r_ssdo != 0; }
++
 +	bool    IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
 +	bool    IsObscuring() const     { return CRendererCVars::CV_r_ssdo != 0; }
 +	EMethod GetMethod() const       { return EMethod(clamp_tpl<int>(CRendererCVars::CV_r_ssdoMethod, eMethod_SSDO, eMethod_Reference)); }
-+
+ 
+-	bool IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
+-	bool IsObscuring() const { return CRendererCVars::CV_r_ssdo != 0; }
 +	// Strength of the occlusion on direct light, probe irradiance and probe specular. The occluder methods have
 +	// their own for direct light and reflections, so that tuning them leaves the look of the native SSDO alone.
 +	Vec3 GetAmounts() const
@@ -1056,8 +1696,13 @@ index c24b086b..097ba68b 100644
 +private:
 +	static const int kMaxPackedMips = 8;
 +	static const int kNumRayCounts = 3;  // 16, 32 and 64 rays
++	static const int kMaxWideLayers = 2;
 +
 +	bool PrepareOccluderResources(int width, int height, int rayCountIndex);
++
++	// r_ssdoCTWideDepth: packs the depth layers around the screen the shadow map stage has drawn for this frame.
++	// Returns the number of layers, with the constants the sampling takes for each and their packed textures.
++	int ExecuteWideDepthPack(const SRenderViewInfo& viewInfo, const Vec4& prepassParams, Vec4 layerParams[kMaxWideLayers], CTexture* pLayerTex[kMaxWideLayers]);
 +	bool PrepareReferenceResources(int width, int height);
 +	bool PrepareTemporalResources(int width, int height);
 +
@@ -1066,7 +1711,7 @@ index c24b086b..097ba68b 100644
  
  private:
  	CFullscreenPass   m_passObscurance;
-@@ -39,4 +104,38 @@ private:
+@@ -39,4 +111,42 @@ private:
  	CStretchRectPass  m_passAlbedoDownsample1;
  	CStretchRectPass  m_passAlbedoDownsample2;
  	CGaussianBlurPass m_passAlbedoBlur;
@@ -1082,8 +1727,12 @@ index c24b086b..097ba68b 100644
 +	std::array<CFullscreenPass, 2> m_passRefResolve;
 +	std::array<CFullscreenPass, 2> m_passTemporal;     // One per history target
 +	CFullscreenPass m_passDebugView;
++	std::array<CFullscreenPass, kMaxWideLayers> m_passWidePack;
 +
 +	_smart_ptr<CTexture> m_pTexPackedData;                // Linear depth + low precision view space normal, with mips
++	_smart_ptr<CTexture> m_pTexWidePacked[kMaxWideLayers]; // The same for the depth layers around the screen, without mips
++	Vec4                 m_wideDebugUnprojectParams = Vec4(ZERO);                     // What the sampling looked the layers up with,
++	Vec4                 m_wideDebugLayerParams[kMaxWideLayers] = { Vec4(ZERO), Vec4(ZERO) }; // for r_ssdoDebug 15 and 16
 +	_smart_ptr<CTexture> m_pTexOccluderLUT[kNumRayCounts]; // Blocked rays for an occluder direction and radius
 +	_smart_ptr<CTexture> m_pTexRefAccum[2];               // Running average of the reference (ping-pong)
 +
@@ -1105,6 +1754,122 @@ index c24b086b..097ba68b 100644
 +	Matrix44 m_refViewProjMatrix = Matrix44(ZERO);
 +	Vec4     m_refSettings = Vec4(ZERO);
  };
+diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.cpp
+index d28bef7a..4387df7b 100644
+--- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.cpp
++++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.cpp
+@@ -237,7 +237,8 @@ void CShadowMapStage::ReAllocateResources(const SShadowConfig shadowConfig)
+ 			if (cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamic ||
+ 				cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamicDistance ||
+ 				cachedPass.m_eFrustumType == EFrustumType::e_PerObject ||
+-				cachedPass.m_eFrustumType == EFrustumType::e_Nearest)
++				cachedPass.m_eFrustumType == EFrustumType::e_Nearest ||
++				cachedPass.m_eFrustumType == EFrustumType::e_WideDepth)
+ 			{
+ 				ETEX_Format texFormat = GetShadowTexFormat(shadowConfig, EPass(lightType));
+ 
+@@ -280,7 +281,8 @@ void CShadowMapStage::OnEntityDeleted(IRenderNode* pRenderNode)
+ 				if (cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamic ||
+ 					cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamicDistance ||
+ 					cachedPass.m_eFrustumType == EFrustumType::e_PerObject ||
+-					cachedPass.m_eFrustumType == EFrustumType::e_Nearest)
++					cachedPass.m_eFrustumType == EFrustumType::e_Nearest ||
++					cachedPass.m_eFrustumType == EFrustumType::e_WideDepth)
+ 				{
+ 					cachedPass.m_pDepthTarget->ReleaseDeviceTexture(false);
+ 				}
+@@ -685,6 +687,13 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
+ 				cry_sprintf(profileLabel, "HEIGHTMAP AO");
+ 			}
+ 			break;
++		case CRenderView::eShadowFrustumRenderType_WideDepth:
++			{
++				// Drawn like a cascade of the sun: depth only, linear between the near and the far plane
++				passID = ePass_DirectionalLight;
++				cry_sprintf(profileLabel, "WIDE DEPTH %i", (int)frustum.nWideDepthLayer);
++			}
++			break;
+ 		case CRenderView::eShadowFrustumRenderType_Custom:
+ 			{
+ 				passID = ePass_DirectionalLight;
+@@ -735,11 +744,16 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
+ 
+ 		if (frustum.m_eFrustumType == ShadowMapFrustum::e_GsmDynamic ||
+ 		    frustum.m_eFrustumType == ShadowMapFrustum::e_PerObject ||
+-		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
++		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest ||
++		    frustum.m_eFrustumType == ShadowMapFrustum::e_WideDepth)
+ 		{
+ 			// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
+ 			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, frustum.nTextureWidth, frustum.nTextureHeight, 1, frustum.m_eReqTT, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, frustum.m_eReqTF);
+ 
++			// The resolution of the wide depth follows a cvar, the object found by its name may still have the old one
++			if (frustum.m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++				pDepthTarget->Invalidate(frustum.nTextureWidth, frustum.nTextureHeight, frustum.m_eReqTF);
++
+ 			// Check if the embedded device-resource exist, and only create a new one when this is the first request
+ 			if (!CTexture::IsTextureExist(pDepthTarget))
+ 				pDepthTarget->CreateDepthStencil(frustum.m_eReqTF, frustum.clearValue);
+@@ -861,6 +875,19 @@ _smart_ptr<CTexture> CShadowMapStage::PrepareOutputsForFrustumWithCaching(const
+ 	return pDepthTarget;
+ }
+ 
++Matrix44A CShadowMapStage::GetWideDepthProjection(const SRenderViewInfo& viewInfo, const ShadowMapFrustum& frustum)
++{
++	// Symmetric, without the jitter of the temporal anti aliasing: users go through view space directions
++	const Matrix44A& cameraProj = viewInfo.unjitteredProjMatrix;
++	const float scale = max(frustum.fWideDepthScale, 1.0f);
++	const float fovY = 2.0f * atan_tpl(scale / cameraProj.m11);
++	const float aspect = cameraProj.m11 / cameraProj.m00;
++
++	Matrix44A proj;
++	mathMatrixPerspectiveFov(&proj, fovY, aspect, frustum.fNearDist, frustum.fFarDist);
++	return proj;
++}
++
+ void CShadowMapStage::PrepareShadowPassForFrustum(const SShadowFrustumToRender& frustumToRender, int nSide, CShadowMapPass& targetPass) const
+ {
+ 	const CRenderView* pMainView = RenderView();
+@@ -889,6 +916,13 @@ void CShadowMapStage::PrepareShadowPassForFrustum(const SShadowFrustumToRender&
+ 
+ 			viewProj = view * proj;
+ 		}
++		else if (frustum.m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++		{
++			// The view of the camera with a wider field of view. Built here and not by the 3D engine, so that it is
++			// exactly the view the depth buffer of this frame was drawn with.
++			const SRenderViewInfo& viewInfo = pMainView->GetViewInfo(CCamera::eEye_Left);
++			viewProj = viewInfo.viewMatrix * GetWideDepthProjection(viewInfo, frustum);
++		}
+ 
+ 		Matrix44A viewProjOrig = viewProj;
+ 		if (targetPass.m_pClearDepthMapProvider)
+@@ -1017,6 +1051,10 @@ bool CShadowMapStage::CShadowMapPass::PrepareResources(const CRenderView* pMainV
+ 		cb->CP_ShadowGen_ViewPos = Vec4(pMainView->GetCamera(CCamera::eEye_Left).GetPosition(), 0);
+ 		cb->CP_ShadowGen_DepthTestBias = Vec4(ZERO); // TODO
+ 
++		// w: keep the depth of the projection instead of a linear one, see CommonShadowGenPass.cfi
++		if (frustum.m_eFrustumType == ShadowMapFrustum::e_WideDepth)
++			cb->CP_ShadowGen_DepthTestBias.w = 1.0f;
++
+ 		cb->CP_ShadowGen_FrustrumInfo = m_FrustumInfo;
+ 
+ 		cb->CP_ShadowGen_VegetationAlphaClamp = Vec4(ZERO);
+diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.h b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.h
+index 8f984531..58b1b174 100644
+--- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.h
++++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ShadowMap.h
+@@ -59,6 +59,10 @@ public:
+ 
+ 	size_t GetAllocatedMemory();
+ 
++	// Projection of a ShadowMapFrustum::e_WideDepth frustum: the one of the camera, scaled by fWideDepthScale, with the
++	// clip planes of the frustum. The depth target stores the depth of this projection, not the linear one of the shadow maps.
++	static Matrix44A GetWideDepthProjection(const SRenderViewInfo& viewInfo, const ShadowMapFrustum& frustum);
++
+ private:
+ 	struct SShadowConfig
+ 	{
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
 index 2fbfa615..5a561caa 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/StandardGraphicsPipeline.cpp
@@ -1242,11 +2007,51 @@ index 5f4717ef..6a6784b9 100644
  
  			if (vRgbOut.a >= fMaxAlpha)
  			{
+diff --git a/Engine/Shaders/HWScripts/CryFX/CommonShadowGenPass.cfi b/Engine/Shaders/HWScripts/CryFX/CommonShadowGenPass.cfi
+index d66db71b..3bdb0a5f 100644
+--- a/Engine/Shaders/HWScripts/CryFX/CommonShadowGenPass.cfi
++++ b/Engine/Shaders/HWScripts/CryFX/CommonShadowGenPass.cfi
+@@ -53,8 +53,13 @@ bool instanceMatrixToWorldSpace = false;
+ 	#endif
+ #endif
+ 
++	// The wide depth views (r_ssdoCTWideDepth, CP_ShadowGen_DepthTestBias.w) look from the camera with a real perspective.
++	// A depth that is linear in view space is only interpolated right over a triangle by the nearly parallel
++	// projections of the sun, so these keep the depth of their projection.
++	const float fProjectedDepth = HPosition.z;
++
+ #if %_RT_SHADOW_DEPTH_OUTPUT_LINEAR
+-	#if !%_RT_CUBEMAP0 
++	#if !%_RT_CUBEMAP0
+ 	  #if !%_RT_NEAREST
+ 			HPosition.z /= CP_ShadowGen_FrustumInfo.y;	//use linear z-buffer
+ 
+@@ -76,6 +81,9 @@ bool instanceMatrixToWorldSpace = false;
+ 	  #if !%_RT_NEAREST
+ 			HPosition.z *= HPosition.w;   //HPosition.z is linearized already
+ 	  #endif
++
++			if (CP_ShadowGen_DepthTestBias.w > 0.5)
++				HPosition.z = fProjectedDepth;
+ 	#else
+ 		OUT.Depth = (HPosition.z/CP_ShadowGen_FrustumInfo.y);
+ 		OUT.Depth += CP_ShadowGen_DepthTestBias.x;
+@@ -133,6 +141,10 @@ pixout_shadow Common_SG_PS(v2f_sh IN)
+ 			float fSlopeScale = CP_ShadowGen_FrustumInfo.z;
+ 			float fSlopeClamp = 0.001;
+ 			OUT.Depth = IN.Depth + min( fSlopeScale * max( abs(ddx(IN.Depth)), abs(ddy(IN.Depth)) ), fSlopeClamp);
++
++			// Wide depth views: the depth of the projection as it was rasterized, see the vertex shader
++			if (CP_ShadowGen_DepthTestBias.w > 0.5)
++				OUT.Depth = IN.WPos.z;
+ 	#elif %_RT_CUBEMAP0 // Local light shadows: linear depth
+ 			OUT.Depth = IN.Depth;
+ 	#endif
 diff --git a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-index e115c0de..a78347fe 100644
+index e115c0de..188ff2cf 100644
 --- a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 +++ b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-@@ -764,6 +764,1214 @@ technique SSDO_Filter
+@@ -764,6 +764,1382 @@ technique SSDO_Filter
    }
  }
  
@@ -1287,11 +2092,18 @@ index e115c0de..a78347fe 100644
 +float4 CORTDO_Params;         // x: overlap mode (0: none, 1: per occluder, 2: global), y: 1 to write the ray masks for the voxel GI
 +float4 SSDORef_Params;        // x: surface thickness, y: weight of this frame in the running average
 +
++// r_ssdoCTWideDepth: layers of depth around the screen, drawn from the camera with a wider field of view and only up to a distance
++float4 CORTAO_WideParams;       // Sampling: x: number of layers. Prepass of a layer: view depth = x / (y - depth * z)
++float4 CORTAO_WideLayer0;       // Near layer. tc = viewDir.xy * xy + 0.5, z: distance it is drawn up to, w: resolution
++float4 CORTAO_WideLayer1;       // Far layer: less of the surroundings, but denser and drawn further
++
 +Texture2D<float4>  CORTAOSamp_Norms    : register(t0);
 +Texture2D<float4>  CORTAOSamp_LinZ     : register(t1);
 +Texture2D<float4>  CORTAOSamp_Packed   : register(t2);
 +Texture3D<float4>  CORTAOSamp_Occluder : register(t3);
 +Texture2D<float4>  SSDORef_Accum     : register(t4);
++Texture2D<float4>  CORTAOSamp_Wide0    : register(t5);
++Texture2D<float4>  CORTAOSamp_Wide1    : register(t6);
 +Texture2D<float4>  CORTAOSamp_HMAODepth: register(t11);
 +Texture2D<float4>  CORTAOSamp_HMAO     : register(t12);
 +SamplerState       CORTAOSamp_PointClampSS  : register(s0);  //PointClamp
@@ -1484,7 +2296,111 @@ index e115c0de..a78347fe 100644
 +}
 +
 +////////////////////////////////////////////////////////////////////////////////////////////////////
++// Prepass of a wide depth layer (r_ssdoCTWideDepth): the same packing as CORTAO_Prepass_PS. There is no GBuffer
++// outside of the screen, the normal comes from the depth.
++
++// Depth in meters, 0 where the layer shows nothing within its distance
++float CORTAO_WideLinearDepth(int2 pixelCoords)
++{
++	const float depth = CORTAOSamp_LinZ.Load(int3(pixelCoords, 0)).x;
++	return (depth < 1.0) ? CORTAO_WideParams.x / (CORTAO_WideParams.y - depth * CORTAO_WideParams.z) : 0.0;
++}
++
++pixout CORTAO_WidePrepass_PS(vtxOut IN)
++{
++	pixout OUT = (pixout)0;
++
++	const int2 pixelCoords = int2(IN.WPos.xy);
++	const int2 maxCoords = int2(CORTAO_ScreenSize.xy) - 1;
++	const float depth = CORTAO_WideLinearDepth(pixelCoords);
++
++	uint packedData = 0u;
++
++	if (depth > 0.0)
++	{
++		const float2 tc = (float2(pixelCoords) + 0.5) * CORTAO_ScreenSize.zw;
++		const float3 pos = CORTAO_ViewPosition(tc, depth);
++
++		const float depthL = CORTAO_WideLinearDepth(max(pixelCoords - int2(1, 0), 0));
++		const float depthR = CORTAO_WideLinearDepth(min(pixelCoords + int2(1, 0), maxCoords));
++		const float depthU = CORTAO_WideLinearDepth(max(pixelCoords - int2(0, 1), 0));
++		const float depthD = CORTAO_WideLinearDepth(min(pixelCoords + int2(0, 1), maxCoords));
++
++		// Along each axis the neighbor closer in depth is more likely to lie on the same surface
++		const bool bRight = depthR > 0.0 && (depthL <= 0.0 || abs(depthR - depth) < abs(depth - depthL));
++		const bool bDown  = depthD > 0.0 && (depthU <= 0.0 || abs(depthD - depth) < abs(depth - depthU));
++
++		const float3 alongX = bRight
++			? CORTAO_ViewPosition(tc + float2(CORTAO_ScreenSize.z, 0), depthR) - pos
++			: pos - CORTAO_ViewPosition(tc - float2(CORTAO_ScreenSize.z, 0), depthL);
++		const float3 alongY = bDown
++			? CORTAO_ViewPosition(tc + float2(0, CORTAO_ScreenSize.w), depthD) - pos
++			: pos - CORTAO_ViewPosition(tc - float2(0, CORTAO_ScreenSize.w), depthU);
++
++		// Facing the viewer where there is no neighbor to tell
++		float3 normalVS = -normalize(pos);
++
++		const float3 crossed = cross(alongX, alongY);
++		const float crossedSqr = dot(crossed, crossed);
++		if ((bRight || depthL > 0.0) && (bDown || depthU > 0.0) && crossedSqr > 1e-20)
++		{
++			const float3 geometryNormal = crossed * rsqrt(crossedSqr);
++			normalVS = (dot(geometryNormal, pos) > 0.0) ? -geometryNormal : geometryNormal;
++		}
++
++		const uint seed = CORTAO_Hash(CORTAO_Seed(uint2(pixelCoords)) + uint(CORTAO_PrepassParams.y));
++		const float2 dither = float2(seed & 0xFFFFu, seed >> 16u) / 65535.0;
++
++		const uint mask = (1u << CORTAO_NORMAL_BITS) - 1u;
++		packedData = (asuint(depth) & ~mask) | (CORTAO_EncodeNormal(normalVS, dither) & mask);
++	}
++
++	OUT.Color = float4(asfloat(packedData), 0, 0, 0);
++	return OUT;
++}
++
++////////////////////////////////////////////////////////////////////////////////////////////////////
 +// Receiver and occluder setup shared by CORTAO and CORTDO
++
++// What the sample at the given position on screen shows, packed depth and normal. Outside of the screen that comes from
++// the wide depth layers, if there are any. hidingDepth is the depth along the view ray of the sample from which on
++// nothing is known: the surface, or the distance a layer is drawn up to where it shows nothing, or no limit for the sky.
++// It is 0 where no data reaches at all.
++uint CORTAO_FetchPacked(float2 sampleTC, float mip, out float hidingDepth)
++{
++	uint packedData = 0u;
++	hidingDepth = 0.0;
++
++	if (all(sampleTC >= 0.0) && all(sampleTC <= 1.0))
++	{
++		packedData = asuint(CORTAOSamp_Packed.SampleLevel(CORTAOSamp_PointBorderSS, sampleTC, mip).x);
++		hidingDepth = 1e30;
++	}
++	else if (CORTAO_WideParams.x > 0.5)
++	{
++		const float2 viewDir = sampleTC * CORTAO_UnprojectParams.xy + CORTAO_UnprojectParams.zw;
++
++		const float2 farTC = viewDir * CORTAO_WideLayer1.xy + 0.5;
++		const float2 nearTC = viewDir * CORTAO_WideLayer0.xy + 0.5;
++
++		if (CORTAO_WideParams.x > 1.5 && all(farTC > 0.0) && all(farTC < 1.0))
++		{
++			packedData = asuint(CORTAOSamp_Wide1.Load(int3(farTC * CORTAO_WideLayer1.w, 0)).x);
++			hidingDepth = CORTAO_WideLayer1.z;
++		}
++		else if (all(nearTC > 0.0) && all(nearTC < 1.0))
++		{
++			packedData = asuint(CORTAOSamp_Wide0.Load(int3(nearTC * CORTAO_WideLayer0.w, 0)).x);
++			hidingDepth = CORTAO_WideLayer0.z;
++		}
++	}
++
++	const float depth = asfloat(packedData);
++	if (depth > 0.0)
++		hidingDepth = depth;
++
++	return packedData;
++}
 +
 +struct SCORTAOReceiver
 +{
@@ -1617,7 +2533,8 @@ index e115c0de..a78347fe 100644
 +	const float2 sampleTC = projected.xy / projected.z;
 +
 +	const float mip = clamp(receiver.baseMipBias + sampleMip, 0.0, CORTAO_OccluderParams.w);
-+	const uint packedData = asuint(CORTAOSamp_Packed.SampleLevel(CORTAOSamp_PointBorderSS, sampleTC, mip).x);
++	float hidingDepth;
++	const uint packedData = CORTAO_FetchPacked(sampleTC, mip, hidingDepth);
 +	const float sampleDepth = asfloat(packedData);
 +
 +	// Occluder position relative to the receiver. Sky and off-screen samples end up outside of the hemisphere.
@@ -1772,22 +2689,19 @@ index e115c0de..a78347fe 100644
 +	float hiddenNear = -halfChord;
 +	const float hiddenFar = halfChord;
 +
-+	bool bHidden = any(sampleTC < 0.0) || any(sampleTC > 1.0);
-+	if (!bHidden)
-+	{
-+		const float mip = clamp(receiver.baseMipBias + sampleMip, 0.0, CORTAO_OccluderParams.w);
-+		const float sampleDepth = asfloat(asuint(CORTAOSamp_Packed.SampleLevel(CORTAOSamp_PointBorderSS, sampleTC, mip).x));
++	// Outside of the screen everything is hidden, unless a wide depth layer shows that part: then it is like on screen
++	// what lies behind the surface found there, or beyond the distance the layer is drawn up to.
++	const float mip = clamp(receiver.baseMipBias + sampleMip, 0.0, CORTAO_OccluderParams.w);
++	float hidingDepth;
++	CORTAO_FetchPacked(sampleTC, mip, hidingDepth);
 +
-+		// A depth of 0 is the sky. Linear depth runs along -z in view space.
-+		const float circleDepth = -(receiver.viewPosition.z + circleDelta.z);
-+		const float surface = sampleDepth - circleDepth;
++	// Linear depth runs along -z in view space
++	const float circleDepth = -(receiver.viewPosition.z + circleDelta.z);
++	const float surface = hidingDepth - circleDepth;
 +
-+		if (sampleDepth > 0.0 && surface < hiddenFar)
-+		{
-+			bHidden = true;
-+			hiddenNear = max(surface, hiddenNear);
-+		}
-+	}
++	const bool bHidden = surface < hiddenFar;
++	if (bHidden)
++		hiddenNear = max(surface, hiddenNear);
 +
 +	uint2 rays = 0u;
 +	if (bHidden)
@@ -1923,6 +2837,15 @@ index e115c0de..a78347fe 100644
 +  {
 +    VertexShader = FullscreenTriVS();
 +    PixelShader = CORTAO_PrepassMip_PS();
++  }
++}
++
++technique CORTAO_WidePrepass
++{
++  pass p0
++  {
++    VertexShader = FullscreenTriVS();
++    PixelShader = CORTAO_WidePrepass_PS();
 +  }
 +}
 +
@@ -2401,6 +3324,8 @@ index e115c0de..a78347fe 100644
 +
 +Texture2D<float4>  SSDODebug_Source : register(t5);
 +Texture2D<float4>  SSDODebug_VoxelGI : register(t6);
++Texture2D<float4>  SSDODebug_Wide0 : register(t7);
++Texture2D<float4>  SSDODebug_Wide1 : register(t8);
 +
 +pixout SSDO_DebugView_PS(vtxOut IN)
 +{
@@ -2445,6 +3370,54 @@ index e115c0de..a78347fe 100644
 +	// At half the brightness: the voxel GI outputs more than 1 where it overshoots
 +	if (mode > 10.5)
 +		OUT.Color.rgb = saturate(SSDODebug_VoxelGI.Load(int3(sourceCoords, 0)).x * 0.5);
++
++	// r_ssdoDebug 12 and 13: the near and the far layer of r_ssdoCTWideDepth, stretched over the screen.
++	// Depth with 16 m as white, red where the layer shows nothing within its distance.
++	if (mode > 11.5)
++	{
++		float2 sourceSize, layerSize;
++		SSDODebug_Source.GetDimensions(sourceSize.x, sourceSize.y);
++		const float2 tc = IN.WPos.xy * SSDO_DebugParams.zw / sourceSize;
++
++		float depth;
++		if (mode > 12.5)
++		{
++			SSDODebug_Wide1.GetDimensions(layerSize.x, layerSize.y);
++			depth = SSDODebug_Wide1.Load(int3(tc * layerSize, 0)).x;
++		}
++		else
++		{
++			SSDODebug_Wide0.GetDimensions(layerSize.x, layerSize.y);
++			depth = SSDODebug_Wide0.Load(int3(tc * layerSize, 0)).x;
++		}
++
++		OUT.Color.rgb = (depth > 0.0) ? saturate(depth / 16.0) : float3(1, 0, 0);
++	}
++
++	// r_ssdoDebug 14: the depth of the screen on the same scale. 15 and 16: the near and the far layer looked up the
++	// way the sampling does it. Where a layer shows something, all three have to agree.
++	if (mode > 13.5)
++	{
++		float2 sourceSize;
++		SSDODebug_Source.GetDimensions(sourceSize.x, sourceSize.y);
++
++		float depth = CORTAOSamp_LinZ.Load(int3(sourceCoords, 0)).x;
++		depth = (depth < 1.0) ? depth * CV_NearFarClipDist.y : 0.0;
++
++		if (mode > 14.5)
++		{
++			const float2 viewDir = (float2(sourceCoords) + 0.5) / sourceSize * CORTAO_UnprojectParams.xy + CORTAO_UnprojectParams.zw;
++			const float4 layer = (mode > 15.5) ? CORTAO_WideLayer1 : CORTAO_WideLayer0;
++			const int3 layerCoords = int3((viewDir * layer.xy + 0.5) * layer.w, 0);
++
++			if (mode > 15.5)
++				depth = SSDODebug_Wide1.Load(layerCoords).x;
++			else
++				depth = SSDODebug_Wide0.Load(layerCoords).x;
++		}
++
++		OUT.Color.rgb = (depth > 0.0) ? saturate(depth / 16.0) : float3(1, 0, 0);
++	}
 +
 +	return OUT;
 +}

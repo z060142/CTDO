@@ -236,8 +236,9 @@ def cmd_deploy(args):
 
     shader_dst = os.path.join(engine, 'engine', 'Shaders', 'HWScripts', 'CryFX')
     os.makedirs(shader_dst, exist_ok=True)
-    # LPV.cfi only exists on branches with light propagation volumes, Total_Illumination.cfx and CommonSVO.cfi are the voxel GI
-    for name in ('DeferredShading.cfx', 'TiledShading.cfi', 'LPV.cfi', 'Total_Illumination.cfx', 'CommonSVO.cfi'):
+    # LPV.cfi only exists on branches with light propagation volumes, Total_Illumination.cfx and CommonSVO.cfi are the voxel GI,
+    # CommonShadowGenPass.cfi draws the wide depth views (r_ssdoCTWideDepth)
+    for name in ('DeferredShading.cfx', 'TiledShading.cfi', 'LPV.cfi', 'Total_Illumination.cfx', 'CommonSVO.cfi', 'CommonShadowGenPass.cfi'):
         src = os.path.join(REPO, 'Engine', 'Shaders', 'HWScripts', 'CryFX', name)
         if os.path.isfile(src):
             shutil.copy2(src, shader_dst)
@@ -289,6 +290,15 @@ def launch(engine, label, cvars, script_lines, timeout=300):
     command = [os.path.join(engine, 'bin', 'win_x64', 'GameLauncher.exe'), '-project', os.path.join(project, 'Game.cryproject')]
     for key, value in all_cvars.items():
         command += ['+' + key, str(value)]
+    # Without sys_NoMouse the launcher confines the mouse to its window whenever it has the focus, which gets in the
+    # way of whoever works on the machine while a measurement runs. The mouse is set up before the command line is
+    # read, so the variable has to come from the project file.
+    project_file = os.path.join(project, 'Game.cryproject')
+    settings = json.load(open(project_file, encoding='utf-8'))
+    if settings.setdefault('console_variables', {}).get('sys_NoMouse') != '1':
+        settings['console_variables']['sys_NoMouse'] = '1'
+        json.dump(settings, open(project_file, 'w', encoding='utf-8'), indent='\t')
+
     command += ['+exec', 'ssdo_eval_run.cfg']
 
     process = subprocess.Popen(command, cwd=os.path.join(engine, 'bin', 'win_x64'))
