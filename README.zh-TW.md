@@ -94,9 +94,9 @@ r_ssdoCTVoxelHandoffCarve 1
 
 做法、量測方法、試過後移除的變體和沒涵蓋的部分見 [docs/SVOGI-handoff.zh-TW.md](docs/SVOGI-handoff.zh-TW.md)。
 
-## 廣角深度（這個分支）
+## 廣角深度
 
-`wide-depth` 分支在 `svogi-handoff` 的全部內容之外，讓 CORTAO 和 CORTDO 也算得到畫面外的遮蔽物。
+在 SVOGI 交接之外，這個分支也讓 CORTAO 和 CORTDO 算得到畫面外的遮蔽物。它不需要 SVOGI。
 
 ![Sponza 獅子牆：基準、關閉、開啟近層](docs/images/wide_depth_sponza_lion.jpg)
 
@@ -131,7 +131,7 @@ Sponza 1600x900 下多花大約 0.1 到 0.3 毫秒。做法、量測方法和沒
 
 ## 套用 patch
 
-patch 改了 3D 引擎、渲染器和 shader 的 25 個檔案（`svogi-handoff` 的十個，加上廣角深度的十五個）：
+patch 改了 3D 引擎、渲染器和 shader 的 25 個檔案（CORTDO 和 SVOGI 交接的十個，加上廣角深度的十五個）：
 
 ```
 Code/CryEngine/Cry3DEngine/3dEngine.cpp
@@ -168,7 +168,7 @@ git apply --check path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 ```
 
-接著重新建置 `Cry3DEngine` 和渲染器模組（`CryRenderD3D11`、`CryRenderD3D12`、`CryRenderVulkan`），其他模組不用動。patch 包含 `main` 和 `svogi-handoff` 的全部內容，套在乾淨的 5.7.1 上，不要和另外兩個分支的 patch 疊著套。patch 檔的換行和 git 裡的引擎原始碼一致（LF），不要讓編輯器或 git 轉換它。
+接著重新建置 `Cry3DEngine` 和渲染器模組（`CryRenderD3D11`、`CryRenderD3D12`、`CryRenderVulkan`），其他模組不用動。patch 包含 `main` 的全部內容，套在乾淨的 5.7.1 上，不要和 `main` 的 patch 疊著套。patch 檔的換行和 git 裡的引擎原始碼一致（LF），不要讓編輯器或 git 轉換它。
 
 要在引擎的二進位安裝上試用，把 `Cry3DEngine.dll` 和三個渲染器 DLL 複製到 `bin/win_x64`，把 `DeferredShading.cfx`、`Total_Illumination.cfx`、`CommonSVO.cfi`、`CommonShadowGenPass.cfi` 當成散檔放到 `engine/Shaders/HWScripts/CryFX/`。`Tools/SSDOEval/ssdo_eval.py deploy` 會做這件事。
 

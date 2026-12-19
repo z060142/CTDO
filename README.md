@@ -97,9 +97,9 @@ Against the truth of "what SVOGI would output if its rays were exact", sky light
 
 The method, how it was measured, the variants that were tried and removed and what is not covered are in [docs/SVOGI-handoff.zh-TW.md](docs/SVOGI-handoff.zh-TW.md) (Traditional Chinese).
 
-## Wide depth (this branch)
+## Wide depth
 
-The `wide-depth` branch has everything of `svogi-handoff` and lets CORTAO and CORTDO count occluders outside of the picture as well.
+Next to the SVOGI hand-over this branch lets CORTAO and CORTDO count occluders outside of the picture as well. It does not need SVOGI.
 
 ![Sponza lion wall: reference, off, near layer](docs/images/wide_depth_sponza_lion.jpg)
 
@@ -134,7 +134,7 @@ It costs about 0.1 to 0.3 ms in Sponza at 1600x900. The method, how it was measu
 
 ## Applying the patch
 
-The patch touches 25 files of the 3D engine, the renderer and its shaders (the ten of `svogi-handoff` and fifteen of the wide depth):
+The patch touches 25 files of the 3D engine, the renderer and its shaders (the ten of CORTDO and the SVOGI hand-over and fifteen of the wide depth):
 
 ```
 Code/CryEngine/Cry3DEngine/3dEngine.cpp
@@ -172,7 +172,7 @@ git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 ```
 
 Then rebuild `Cry3DEngine` and the renderer modules (`CryRenderD3D11`, `CryRenderD3D12`, `CryRenderVulkan`). No other module changes.
-The patch contains everything of `main` and `svogi-handoff` and goes onto a clean 5.7.1; don't apply it on top of the patches of the other two branches.
+The patch contains everything of `main` and goes onto a clean 5.7.1; don't apply it on top of the patch of `main`.
 The patch file has the line endings of the engine sources as git stores them (LF), so don't let an editor or git convert it.
 
 To try it on a binary installation of the engine, copy `Cry3DEngine.dll` and the three renderer DLLs into `bin/win_x64` and

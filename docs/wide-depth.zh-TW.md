@@ -1,6 +1,6 @@
 # 廣角深度：畫面外的遮蔽物
 
-`wide-depth` 分支的筆記。這個分支包含 `svogi-handoff` 的全部內容，另外讓 CORTAO 和 CORTDO（`r_ssdoMethod` 1、2）算得到畫面外的遮蔽物。
+`svogi-handoff` 分支裡廣角深度的筆記。這個分支在 CORTDO 和 SVOGI 交接之外，另外讓 CORTAO 和 CORTDO（`r_ssdoMethod` 1、2）算得到畫面外的遮蔽物。
 
 ## 要解決的問題
 
