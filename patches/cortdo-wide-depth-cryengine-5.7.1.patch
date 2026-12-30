@@ -25,7 +25,7 @@ index 2c08915a..5cf1340d 100644
  		}
  	}
 diff --git a/Code/CryEngine/Cry3DEngine/LightEntity.cpp b/Code/CryEngine/Cry3DEngine/LightEntity.cpp
-index 712f4368..cc76456b 100644
+index 712f4368..0f8ce207 100644
 --- a/Code/CryEngine/Cry3DEngine/LightEntity.cpp
 +++ b/Code/CryEngine/Cry3DEngine/LightEntity.cpp
 @@ -259,6 +259,7 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
@@ -75,7 +75,7 @@ index 712f4368..cc76456b 100644
 +	if (pWideDepth && pResolution && pNearDistance && pFarDistance && pSsdo && pSsdoMethod && pSsdoRadius && passInfo.IsGeneralPass())
 +	{
 +		const int method = pSsdoMethod->GetIVal();
-+		if (pSsdo->GetIVal() != 0 && (method == 1 || method == 2))
++		if (pSsdo->GetIVal() != 0 && (method == 1 || method == 2 || method == 4))
 +			nLayerCount = clamp_tpl(pWideDepth->GetIVal(), 0, 2);
 +	}
 +
@@ -449,7 +449,7 @@ index c83283c7..46a7e56d 100644
  		eShadowFrustumRenderType_Count,
  		eShadowFrustumRenderType_First = eShadowFrustumRenderType_SunCached
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..1107baa6 100644
+index 1a546f0f..085e0599 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 @@ -382,6 +382,29 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
@@ -482,7 +482,7 @@ index 1a546f0f..1107baa6 100644
  
  int CRendererCVars::CV_r_dof;
  int CRendererCVars::CV_r_DofMode;
-@@ -1597,9 +1620,100 @@ void CRendererCVars::InitCVars()
+@@ -1597,9 +1620,102 @@ void CRendererCVars::InitCVars()
  	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMin", CV_r_ssdoRadiusMin, 0.04f, VF_NULL, "Min clamped SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMax", CV_r_ssdoRadiusMax, 0.20f, VF_NULL, "Max clamped SSDO radius");
@@ -496,7 +496,9 @@ index 1a546f0f..1107baa6 100644
 +	               "0 - SSDO\n"
 +	               "1 - CORTAO: circular occluders traced with a ray mask\n"
 +	               "2 - CORTDO: analytic occluders of SSDO, with the ray mask of CORTAO resolving their overlap\n"
-+	               "3 - Reference: brute force ray marching accumulated over frames (measurements only, needs AA disabled)");
++	               "3 - Reference: brute force ray marching accumulated over frames (measurements only, needs AA disabled)\n"
++	               "4 - SSDO for the picture, CORTDO only samples the ray masks for the voxel GI (r_ssdoCTVoxelHandoff),\n"
++	               "    unfiltered and with rays that change every frame");
 +	REGISTER_CVAR3("r_ssdoDebug", CV_r_ssdoDebug, 0, VF_NULL,
 +	               "Replaces the final image with the directional occlusion buffer\n"
 +	               "1 - Visibility as applied to the ambient lighting\n"
@@ -510,7 +512,7 @@ index 1a546f0f..1107baa6 100644
 +	               "14 - Depth of the screen on the same scale\n"
 +	               "15/16 - The layers as the sampling looks them up at the positions of the screen, has to match 14");
 +	REGISTER_CVAR3("r_ssdoCTQuality", CV_r_ssdoCTQuality, 2, VF_NULL,
-+	               "Samples per pixel for r_ssdoMethod 1 and 2\n"
++	               "Samples per pixel for r_ssdoMethod 1, 2 and 4\n"
 +	               "0 - 8 samples\n"
 +	               "1 - 12 samples\n"
 +	               "2 - 16 samples\n"
@@ -545,7 +547,7 @@ index 1a546f0f..1107baa6 100644
 +	               "than the limit allows disappears when getting closer. Values above 0.4 need r_ssdoCTWideDepth,\n"
 +	               "whose near layer grows with the limit.");
 +	REGISTER_CVAR3("r_ssdoCTWideDepth", CV_r_ssdoCTWideDepth, 0, VF_NULL,
-+	               "Depth around the screen for r_ssdoMethod 1 and 2, so that occluders outside of the picture count as well.\n"
++	               "Depth around the screen for r_ssdoMethod 1, 2 and 4, so that occluders outside of the picture count as well.\n"
 +	               "Drawn from the camera with a wider field of view, as far as the distances below. Needs a sun with shadows.\n"
 +	               "0: off\n"
 +	               "1: near layer, twice the extent of the screen\n"
@@ -565,7 +567,7 @@ index 1a546f0f..1107baa6 100644
 +	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
 +	REGISTER_CVAR3("r_ssdoCTVoxelHandoff", CV_r_ssdoCTVoxelHandoff, 0, VF_NULL,
 +	               "Experimental: the diffuse rays of the voxel GI (e_svoTI_*) take their first r_ssdoCTRadius meters from the\n"
-+	               "ray mask of r_ssdoMethod 2 (needs r_ssdoCTRays 32)\n"
++	               "ray mask of r_ssdoMethod 2 or 4 (needs r_ssdoCTRays 32)\n"
 +	               "0 - Off: the voxel GI traces its rays from the surface on\n"
 +	               "1 - Three states: a ray blocked by an occluder on screen is occluded; a ray whose first meters the depth\n"
 +	               "    buffer shows to be free starts behind them; a ray into what the depth buffer can't see (off screen,\n"
@@ -728,7 +730,7 @@ index 37d626f5..4626dfb3 100644
  }
  
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..7af96962 100644
+index b30b0e9a..59bf1787 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 @@ -6,6 +6,7 @@
@@ -745,38 +747,44 @@ index b30b0e9a..7af96962 100644
  	{
 -		const bool bLowResOutput = (CRendererCVars::CV_r_ssdoHalfRes == 3);
 +		// Only the original SSDO supports half resolution output
-+		const bool bLowResOutput = (GetMethod() == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
++		const bool bLowResOutput = IsNativeOutput() && (CRendererCVars::CV_r_ssdoHalfRes == 3);
  
  		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsBent, Clr_Median);
  		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput], Clr_Median);
-@@ -38,7 +40,8 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -38,7 +40,9 @@ void CScreenSpaceObscuranceStage::Execute()
  {
  	PROFILE_LABEL_SCOPE("DIRECTIONAL_OCC");
  
 -	const bool bLowResOutput = (CRendererCVars::CV_r_ssdoHalfRes == 3);
 +	const EMethod method = GetMethod();
-+	const bool bLowResOutput = (method == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
++	const bool bNativeOutput = IsNativeOutput();
++	const bool bLowResOutput = bNativeOutput && (CRendererCVars::CV_r_ssdoHalfRes == 3);
  	CTexture* CRendererResources__s_ptexSceneSpecular = m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput];
  
  	CShader* pShader = CShaderMan::s_shDeferredShading;
-@@ -47,6 +50,11 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -47,7 +51,16 @@ void CScreenSpaceObscuranceStage::Execute()
  	const bool bHMAOEnabled = (heightMapAO != nullptr) && (CRendererCVars::CV_r_HeightMapAO > 0);
  
  	// Obscurance generation
-+	if (method != eMethod_SSDO)
-+	{
++	if (!bNativeOutput)
+ 	{
 +		ExecuteOccluderMethods(method, CRendererResources__s_ptexSceneSpecular);
 +	}
 +	else
- 	{
++	{
++		// The ray masks of CORTDO for the voxel GI, next to the picture of the original SSDO
++		if (method == eMethod_SSDOMasks && CRendererCVars::CV_r_ssdoCTVoxelHandoff != 0)
++			ExecuteOccluderMethods(eMethod_CORTDO, m_graphicsPipelineResources.m_pTexSceneSpecularTmp[0], true);
++
  		uint64 rtMask = 0;
  		rtMask |= CRendererCVars::CV_r_ssdoHalfRes ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
-@@ -133,7 +141,11 @@ void CScreenSpaceObscuranceStage::Execute()
+ 		rtMask |= bHMAOEnabled ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
+@@ -133,7 +146,11 @@ void CScreenSpaceObscuranceStage::Execute()
  	}
  
  	// Filtering pass
 -	if (CRenderer::CV_r_ssdo != 99)
-+	if (method != eMethod_SSDO)
++	if (!bNativeOutput)
 +	{
 +		// The occluder based methods filter their own output
 +	}
@@ -784,7 +792,7 @@ index b30b0e9a..7af96962 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +195,808 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +200,822 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -1061,7 +1069,7 @@ index b30b0e9a..7af96962 100644
 +	return numLayers;
 +}
 +
-+void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex)
++void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex, bool bMasksOnly)
 +{
 +	PROFILE_LABEL_SCOPE("SSDO_OCCLUDERS");
 +
@@ -1088,12 +1096,15 @@ index b30b0e9a..7af96962 100644
 +
 +	// The own accumulation also runs next to the temporal anti aliasing of the engine (SMAA 2TX, TSAA), which then
 +	// works on its result.
-+	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && PrepareTemporalResources(width, height);
++	const bool bTemporal = !bMasksOnly && (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && PrepareTemporalResources(width, height);
++
++	// The masks alone go to the voxel GI, which accumulates over frames itself: its rays change every frame
++	const bool bAnimated = bTemporal || bMasksOnly;
 +
 +	// The sampling pattern is only animated for the own accumulation. The temporal anti aliasing of the engine alone
 +	// doesn't resolve it: with a resting camera an animated pattern left a flicker behind in all of its modes (measured),
 +	// while the fixed pattern is as steady as the native SSDO.
-+	const uint32 randomSeed = bTemporal ? m_temporalFrame * 2654435761u : 0x9E3779B9u;
++	const uint32 randomSeed = bAnimated ? m_temporalFrame * 2654435761u : 0x9E3779B9u;
 +
 +	// Mips smaller than this don't contribute anything useful
 +	const int lastMip = clamp_tpl(int(logf(float(min(width, height)) / 32.0f) / logf(2.0f)), 0, min(int(m_pTexPackedData->GetNumMips()), kMaxPackedMips) - 1);
@@ -1222,12 +1233,12 @@ index b30b0e9a..7af96962 100644
 +	// behind, for the analytic occluders of CORTDO as much as for the ray counting of CORTAO.
 +	// With the temporal accumulation the 4x4 pattern is enough per frame: its 16 strata are extended to the full 256
 +	// by stepping through the second level over 16 frames, which needs a much smaller spatial filter.
-+	const bool bLargePattern = CRendererCVars::CV_r_ssdoCTPattern == 0 ? !bTemporal : (CRendererCVars::CV_r_ssdoCTPattern >= 2);
++	const bool bLargePattern = CRendererCVars::CV_r_ssdoCTPattern == 0 ? !bAnimated : (CRendererCVars::CV_r_ssdoCTPattern >= 2);
 +	const int numFilterPasses = bLargePattern ? 2 : 1;
 +
 +	// Bit reversed order, so that any run of 2, 4 or 8 frames is spread evenly as well
 +	static const float s_coarseStrata[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
-+	const float coarseStratum = bTemporal ? s_coarseStrata[m_temporalFrame & 15] : 8.0f;
++	const float coarseStratum = bAnimated ? s_coarseStrata[m_temporalFrame & 15] : 8.0f;
 +
 +	// The last filter pass has to end up in pTargetTex, or in the input of the temporal pass
 +	CTexture* pFilteredTex = bTemporal ? m_pTexTemporalCurrent.get() : pTargetTex;
@@ -1236,7 +1247,7 @@ index b30b0e9a..7af96962 100644
 +	// Occluder sampling
 +	{
 +		const bool bGT = method == eMethod_CORTDO;
-+		CFullscreenPass& pass = bGT ? m_passGTSampling : m_passCortaoSampling;
++		CFullscreenPass& pass = bMasksOnly ? m_passMasksSampling : (bGT ? m_passGTSampling : m_passCortaoSampling);
 +
 +		// Ray masks for the voxel GI (r_ssdoCTVoxelHandoff): the masks of 32 rays fit into two 16 bit channels each
 +		bool bWriteMasks = bGT && (CRendererCVars::CV_r_ssdoCTVoxelHandoff != 0) && (rayCountIndex == 1);
@@ -1254,6 +1265,10 @@ index b30b0e9a..7af96962 100644
 +		}
 +		CTexture* pMasksTex = bWriteMasks ? m_pTexRayMasks.get() : nullptr;
 +
++		// Nothing to draw without the target of the masks
++		if (bMasksOnly && !bWriteMasks)
++			return;
++
 +		// Samples per pixel: 8, 12, 16, 24, 32
 +		const int quality = clamp_tpl(CRendererCVars::CV_r_ssdoCTQuality, 0, 4);
 +
@@ -1261,7 +1276,7 @@ index b30b0e9a..7af96962 100644
 +		rtMask |= (quality & 1) ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
 +		rtMask |= (quality & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 +		rtMask |= (quality & 4) ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
-+		rtMask |= bHMAOEnabled ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
++		rtMask |= (bHMAOEnabled && !bMasksOnly) ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
 +		rtMask |= (rayCountIndex & 1) ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
 +		rtMask |= (rayCountIndex & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
 +
@@ -1279,12 +1294,13 @@ index b30b0e9a..7af96962 100644
 +		{
 +			static CCryNameTSCRC techCortaoSampling("CORTAO_Sampling");
 +			static CCryNameTSCRC techGTSampling("CORTDO_Sampling");
++			static CCryNameTSCRC techMasks("CORTDO_Masks");
 +
 +			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 +			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
-+			pass.SetTechnique(pShader, bGT ? techGTSampling : techCortaoSampling, rtMask);
-+			pass.SetRenderTarget(0, pSamplingTex);
-+			pass.SetRenderTarget(1, pMasksTex);
++			pass.SetTechnique(pShader, bMasksOnly ? techMasks : (bGT ? techGTSampling : techCortaoSampling), rtMask);
++			pass.SetRenderTarget(0, bMasksOnly ? pMasksTex : pSamplingTex);
++			pass.SetRenderTarget(1, bMasksOnly ? nullptr : pMasksTex);
 +			pass.SetState(GS_NODEPTHTEST);
 +			pass.SetRequirePerViewConstantBuffer(true);
 +
@@ -1319,10 +1335,10 @@ index b30b0e9a..7af96962 100644
 +		pass.SetConstant(wideLayer0Name, wideLayerParams[0], eHWSC_Pixel);
 +		pass.SetConstant(wideLayer1Name, wideLayerParams[1], eHWSC_Pixel);
 +
-+		if (bGT)
++		if (bGT && !bMasksOnly)
 +			pass.SetConstant(gtParamsName, Vec4(float(clamp_tpl(CRendererCVars::CV_r_ssdoCTOverlap, 0, 2)), bWriteMasks ? 1.0f : 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
 +
-+		if (bHMAOEnabled)
++		if (bHMAOEnabled && !bMasksOnly)
 +		{
 +			const float resolutionFactor = (float)pHMAOTex->GetWidth() / (float)pSamplingTex->GetWidth();
 +			pass.SetConstant(hmaoParamsName, Vec4(1.0f / (float)pHMAOTex->GetWidth(), 1.0f / (float)pHMAOTex->GetHeight(), resolutionFactor, 0), eHWSC_Pixel);
@@ -1337,6 +1353,12 @@ index b30b0e9a..7af96962 100644
 +			m_rayMasks.radiusParams = radiusParams;
 +			m_rayMasksFrameID = gRenDev->GetRenderFrameID();
 +		}
++	}
++
++	if (bMasksOnly)
++	{
++		++m_temporalFrame;
++		return;
 +	}
 +
 +	// Edge aware 4x4 box blur matching the interleaved sampling pattern.
@@ -1594,10 +1616,10 @@ index b30b0e9a..7af96962 100644
 +	m_passDebugView.Execute();
 +}
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
-index c24b086b..307f2510 100644
+index c24b086b..404d65d9 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.h
-@@ -6,11 +6,22 @@
+@@ -6,11 +6,23 @@
  #include "Common/FullscreenPass.h"
  #include "Common/UtilityPasses.h"
  
@@ -1615,12 +1637,13 @@ index c24b086b..307f2510 100644
 +		eMethod_CORTAO    = 1, // Circular occluder ray-traced AO, a port of its reference implementation
 +		eMethod_CORTDO    = 2, // Circular occluder ray-traced DO: analytic occluder caps of SSDO, the ray mask of CORTAO resolves their overlap
 +		eMethod_Reference = 3, // Brute force screen space ray marching, accumulated over frames (for measurements only)
++		eMethod_SSDOMasks = 4, // The picture of the original SSDO; CORTDO only samples the ray masks for the voxel GI (r_ssdoCTVoxelHandoff)
 +	};
 +
  	CScreenSpaceObscuranceStage(CGraphicsPipeline& graphicsPipeline)
  		: CGraphicsPipelineStage(graphicsPipeline)
  		, m_passObscurance(&graphicsPipeline)
-@@ -18,19 +29,80 @@ public:
+@@ -18,19 +30,86 @@ public:
  		, m_passAlbedoDownsample0(&graphicsPipeline)
  		, m_passAlbedoDownsample1(&graphicsPipeline)
  		, m_passAlbedoDownsample2(&graphicsPipeline)
@@ -1629,6 +1652,7 @@ index c24b086b..307f2510 100644
 +		, m_passPack(&graphicsPipeline)
 +		, m_passCortaoSampling(&graphicsPipeline)
 +		, m_passGTSampling(&graphicsPipeline)
++		, m_passMasksSampling(&graphicsPipeline)
 +		, m_passDebugView(&graphicsPipeline)
 +	{
 +		for (auto& pass : m_passPackMips)
@@ -1647,15 +1671,18 @@ index c24b086b..307f2510 100644
 +
 +	bool    IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
 +	bool    IsObscuring() const     { return CRendererCVars::CV_r_ssdo != 0; }
-+	EMethod GetMethod() const       { return EMethod(clamp_tpl<int>(CRendererCVars::CV_r_ssdoMethod, eMethod_SSDO, eMethod_Reference)); }
++	EMethod GetMethod() const       { return EMethod(clamp_tpl<int>(CRendererCVars::CV_r_ssdoMethod, eMethod_SSDO, eMethod_SSDOMasks)); }
  
 -	bool IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
 -	bool IsObscuring() const { return CRendererCVars::CV_r_ssdo != 0; }
++	// The obscurance buffer comes from the original SSDO
++	bool    IsNativeOutput() const  { const EMethod method = GetMethod(); return method == eMethod_SSDO || method == eMethod_SSDOMasks; }
++
 +	// Strength of the occlusion on direct light, probe irradiance and probe specular. The occluder methods have
 +	// their own for direct light and reflections, so that tuning them leaves the look of the native SSDO alone.
 +	Vec3 GetAmounts() const
 +	{
-+		if (GetMethod() == eMethod_SSDO)
++		if (IsNativeOutput())
 +			return Vec3(CRendererCVars::CV_r_ssdoAmountDirect, CRendererCVars::CV_r_ssdoAmountAmbient, CRendererCVars::CV_r_ssdoAmountReflection);
 +		return Vec3(CRendererCVars::CV_r_ssdoCTAmountDirect, CRendererCVars::CV_r_ssdoAmountAmbient, CRendererCVars::CV_r_ssdoCTAmountReflection);
 +	}
@@ -1699,12 +1726,14 @@ index c24b086b..307f2510 100644
 +	bool PrepareReferenceResources(int width, int height);
 +	bool PrepareTemporalResources(int width, int height);
 +
-+	void ExecuteOccluderMethods(EMethod method, CTexture* pTempTex);
++	// bMasksOnly: only the ray masks for the voxel GI are drawn, with a sampling pattern that changes every frame.
++	// The obscurance buffer is left alone.
++	void ExecuteOccluderMethods(EMethod method, CTexture* pTempTex, bool bMasksOnly = false);
 +	void ExecuteReference(const Vec4& screenSize, const Vec4& unprojectParams, const Vec4& projectParams, const Vec4& radiusParams, float farClipPlane, const Matrix44& viewProjMatrix);
  
  private:
  	CFullscreenPass   m_passObscurance;
-@@ -39,4 +111,42 @@ private:
+@@ -39,4 +118,43 @@ private:
  	CStretchRectPass  m_passAlbedoDownsample1;
  	CStretchRectPass  m_passAlbedoDownsample2;
  	CGaussianBlurPass m_passAlbedoBlur;
@@ -1716,6 +1745,7 @@ index c24b086b..307f2510 100644
 +
 +	CFullscreenPass m_passCortaoSampling;
 +	CFullscreenPass m_passGTSampling;
++	CFullscreenPass m_passMasksSampling;               // CORTDO_Masks: the ray masks alone
 +	std::array<CFullscreenPass, 2> m_passRefSampling;  // One per accumulation target
 +	std::array<CFullscreenPass, 2> m_passRefResolve;
 +	std::array<CFullscreenPass, 2> m_passTemporal;     // One per history target
@@ -2041,10 +2071,10 @@ index d66db71b..3bdb0a5f 100644
  			OUT.Depth = IN.Depth;
  	#endif
 diff --git a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-index e115c0de..188ff2cf 100644
+index e115c0de..0120f109 100644
 --- a/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
 +++ b/Engine/Shaders/HWScripts/CryFX/DeferredShading.cfx
-@@ -764,6 +764,1382 @@ technique SSDO_Filter
+@@ -764,6 +764,1422 @@ technique SSDO_Filter
    }
  }
  
@@ -2815,6 +2845,37 @@ index e115c0de..188ff2cf 100644
 +	return OUT;
 +}
 +
++// Only the ray masks of CORTDO_Sampling_PS, for the voxel GI next to another method (r_ssdoMethod 4).
++// Leaves out the analytic amounts and the overlap handling, which only the obscurance buffer needs.
++pixout CORTDO_Masks_PS(vtxOut IN)
++{
++	pixout OUT = (pixout)0;
++
++	SCORTAOReceiver receiver;
++	if (!CORTAO_SetupReceiver(uint2(IN.WPos.xy), receiver))
++		return OUT;
++
++	uint2 blockedRays = 0u;
++	uint2 unknownRays = 0u;
++
++	const uint sampleCount = CORTAO_GetSampleCount();
++
++	[unroll]
++	for (uint i = 0u; i < sampleCount; i++)
++	{
++		SCORTAOOccluder occluder;
++		if (CORTAO_SampleOccluder(receiver, i, sampleCount, occluder))
++			blockedRays |= CORTDO_OccluderRays(occluder);
++
++		unknownRays |= CORTDO_UnknownRays(receiver, i, sampleCount);
++	}
++
++	// The same layout as the masks of CORTDO_Sampling_PS
++	OUT.Color = float4(blockedRays.x & 0xFFFFu, blockedRays.x >> 16u, unknownRays.x & 0xFFFFu, unknownRays.x >> 16u) / 65535.0;
++
++	return OUT;
++}
++
 +technique CORTAO_Prepass
 +{
 +  pass p0
@@ -2857,6 +2918,15 @@ index e115c0de..188ff2cf 100644
 +  {
 +    VertexShader = FullscreenTriVS();
 +    PixelShader = CORTDO_Sampling_PS();
++  }
++}
++
++technique CORTDO_Masks
++{
++  pass p0
++  {
++    VertexShader = FullscreenTriVS();
++    PixelShader = CORTDO_Masks_PS();
 +  }
 +}
 +

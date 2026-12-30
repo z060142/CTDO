@@ -26,6 +26,7 @@ The occlusion buffer of the native SSDO (left) and of CORTDO (right):
 | 1 | CORTAO: a port of the [reference implementation](https://github.com/theagentd/CORTAO) by Daniel Isheden. Depth buffer samples become discs that mark the rays of a fixed set they block, the visibility is the share of unmarked rays |
 | 2 | CORTDO: the analytic spherical cap amounts of the native SSDO, with the ray masks of CORTAO only used to correct for occluders that overlap |
 | 3 | a screen space reference that accumulates rays marched through the depth buffer over many frames, for debugging |
+| 4 | experimental: the picture of the native SSDO (method 0), a reduced pass of CORTDO only draws the ray masks for SVOGI (`r_ssdoCTVoxelHandoff`), unfiltered and with rays that change every frame |
 
 Shared by methods 1 and 2:
 
@@ -182,7 +183,7 @@ To try it on a binary installation of the engine, copy `Cry3DEngine.dll` and the
 
 | cvar | default | |
 |---|---|---|
-| `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference |
+| `r_ssdoMethod` | 0 | 0 SSDO, 1 CORTAO, 2 CORTDO, 3 reference, 4 SSDO with the masks of CORTDO for SVOGI |
 | `r_ssdoCTQuality` | 2 | samples per pixel: 8, 12, 16, 24, 32 for 0 to 4 |
 | `r_ssdoCTRadius` | 1.5 | radius in meters |
 | `r_ssdoCTMaxScreenRadius` | 0.3 | limit of the radius on screen (fraction of the screen height, 0.01 to 2). Close to an object this is what limits the radius; above 0.4 it needs `r_ssdoCTWideDepth` |
@@ -198,7 +199,7 @@ To try it on a binary installation of the engine, copy `Cry3DEngine.dll` and the
 | `r_ssdoCTBackfaceBoost` | 0.5 | how much back facing occluders are extended |
 | `r_ssdoCTAmountDirect` | 1.8 | strength on direct light for methods 1 to 3 |
 | `r_ssdoCTAmountReflection` | 1.8 | strength on probe specular for methods 1 to 3 |
-| `r_ssdoCTVoxelHandoff` | 0 | the diffuse rays of SVOGI use the masks of CORTDO, needs `r_ssdoMethod 2` and `r_ssdoCTRays 32`. 1 three states, 2 two states (undecided counts as free) |
+| `r_ssdoCTVoxelHandoff` | 0 | the diffuse rays of SVOGI use the masks of CORTDO, needs `r_ssdoMethod 2` or `4` and `r_ssdoCTRays 32`. 1 three states, 2 two states (undecided counts as free) |
 | `r_ssdoCTVoxelHandoffBounce` | 1 | blocked rays take bounce light from the last frame, only with `e_svoTI_IntegrationMode` 1 and 2 |
 | `r_ssdoCTVoxelHandoffCarve` | 0 | screen-space voxel carving. Made for hand-over 1 and 2; alone it is too bright next to occluders |
 | `r_ssdoDebug` | 0 | 1 shows the visibility, 2 the occlusion direction; 12 to 16 check the two layers of the wide depth |

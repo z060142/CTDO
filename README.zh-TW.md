@@ -24,6 +24,7 @@ Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：�
 | 1 | CORTAO：移植自 Daniel Isheden 的[參考實作](https://github.com/theagentd/CORTAO)。深度緩衝區的取樣點變成圓盤，標記它擋住的固定射線，沒被標記的比例就是可見度 |
 | 2 | CORTDO：用原生 SSDO 的解析球冠遮蔽量，CORTAO 的射線遮罩只用來修正遮蔽物彼此重疊的部分 |
 | 3 | 螢幕空間參考解，把穿過深度緩衝區的射線累積很多幀，除錯用 |
+| 4 | 實驗性：畫面用原生 SSDO（方法 0），CORTDO 的精簡版只畫給 SVOGI 的射線遮罩（`r_ssdoCTVoxelHandoff`），不濾波，射線每幀變動 |
 
 方法 1 和 2 共用：
 
@@ -176,7 +177,7 @@ git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 
 | cvar | 預設 | |
 |---|---|---|
-| `r_ssdoMethod` | 0 | 0 SSDO、1 CORTAO、2 CORTDO、3 參考解 |
+| `r_ssdoMethod` | 0 | 0 SSDO、1 CORTAO、2 CORTDO、3 參考解、4 SSDO 加給 SVOGI 的 CORTDO 遮罩 |
 | `r_ssdoCTQuality` | 2 | 每像素取樣數：0 到 4 對應 8、12、16、24、32 |
 | `r_ssdoCTRadius` | 1.5 | 半徑（公尺） |
 | `r_ssdoCTMaxScreenRadius` | 0.3 | 半徑在螢幕上的上限（畫面高度的比例，0.01 到 2）。貼近物體時是它在限制半徑；超過 0.4 需要 `r_ssdoCTWideDepth` |
@@ -192,7 +193,7 @@ git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 | `r_ssdoCTBackfaceBoost` | 0.5 | 背面遮蔽物延伸的程度 |
 | `r_ssdoCTAmountDirect` | 1.8 | 方法 1 到 3 對直射光的強度 |
 | `r_ssdoCTAmountReflection` | 1.8 | 方法 1 到 3 對探針反射的強度 |
-| `r_ssdoCTVoxelHandoff` | 0 | SVOGI 的漫射射線取用 CORTDO 的遮罩，需要 `r_ssdoMethod 2` 和 `r_ssdoCTRays 32`。1 三態、2 兩態（判定不了的當成暢通） |
+| `r_ssdoCTVoxelHandoff` | 0 | SVOGI 的漫射射線取用 CORTDO 的遮罩，需要 `r_ssdoMethod 2` 或 `4` 和 `r_ssdoCTRays 32`。1 三態、2 兩態（判定不了的當成暢通） |
 | `r_ssdoCTVoxelHandoffBounce` | 1 | 被擋住的射線從上一幀取反彈光，只在 `e_svoTI_IntegrationMode` 1、2 有作用 |
 | `r_ssdoCTVoxelHandoffCarve` | 0 | 螢幕空間體素挖空。為交接 1、2 設計；單獨開時遮蔽物旁會偏亮 |
 | `r_ssdoDebug` | 0 | 1 顯示可見度、2 顯示遮蔽方向；12 到 16 檢查廣角深度的兩層 |
