@@ -28,7 +28,7 @@ Circular occluder ray-traced directional occlusion（CORTDO，縮寫 CTDO）：�
 方法 1 和 2 共用：
 
 - 16x16 交錯取樣圖樣加兩段邊緣感知的 4x4 濾波，沒有時間性抗鋸齒也看不到噪點
-- 自有的時間累積（`r_ssdoCTTemporal`），給沒有投影抖動的模式用，做法比照引擎的時間性抗鋸齒：歷史依鏡頭和移動物體的速度重投影，再依鄰域的標準差裁切。SMAA 2TX 和 TSAA 下由引擎的抗鋸齒收斂遮蔽，它會自動停用
+- 自有的時間累積（`r_ssdoCTTemporal`），做法比照引擎的時間性抗鋸齒：歷史依鏡頭和移動物體的速度重投影，再依鄰域的標準差裁切。SMAA 2TX 和 TSAA 下它也照常運作，引擎的抗鋸齒接著處理它的結果（2026-12-31 之前在這兩個模式下會自動停用；要那個行為就設 `r_ssdoCTTemporal 0`）
 - HMAO 和原生 SSDO 一樣會套用
 
 CORTDO 另外有法線貼圖細節的遮蔽（`r_ssdoCTDetail`）：原生 SSDO 會顯示的磚縫、刮痕都保留。CORTAO 維持單純的移植，沒有這一項。
@@ -183,7 +183,7 @@ git apply path/to/CORTDO/patches/cortdo-wide-depth-cryengine-5.7.1.patch
 | `r_ssdoCTWideDepth` | 0 | 畫面外的深度，給方法 1、2 用，需要有陰影的太陽。1 近層（兩倍畫面範圍）、2 再加遠層（1.25 倍） |
 | `r_ssdoCTWideDepthResolution` | 1024 | 每一層的解析度 |
 | `r_ssdoCTWideDepthNearDistance`、`r_ssdoCTWideDepthFarDistance` | 0、0 | 近層、遠層畫多遠（公尺）。0 是自動：近層大約十倍 `r_ssdoCTRadius`，遠層是近層的四倍 |
-| `r_ssdoCTTemporal` | 1 | 自有的時間累積，SMAA 2TX 和 TSAA 下自動停用 |
+| `r_ssdoCTTemporal` | 1 | 自有的時間累積，SMAA 2TX 和 TSAA 下也運作 |
 | `r_ssdoCTTemporalFrames` | 8 | 累積長度（幀） |
 | `r_ssdoCTDetail` | 2 | 法線貼圖細節的遮蔽，只作用在 CORTDO。1 是解析值，0 關閉，3 大約是原生 SSDO 顯示的程度 |
 | `r_ssdoCTOverlap` | 2 | CORTDO 的重疊修正：0 無、1 逐遮蔽物、2 全域 |
@@ -226,6 +226,7 @@ uv 的安裝方式見其官方文件（Windows：`powershell -c "irm https://ast
 
 - 只在 DX11 執行過。DX12 和 Vulkan 能編譯，但沒有實際跑過。
 - 量測是在遊戲啟動器裡、不開抗鋸齒做的。TSAA 下關閉自有累積時，CORTAO 和 CORTDO 在某個遊戲關卡的細碎幾何上比原生 SSDO 多一點閃動，原因還沒查。
+- 自有累積和 SMAA 2TX、TSAA 一起運作只在 Sponza 量過（設計文件 10.13）：打光後的畫面兩邊量不到值得一提的差別，遮蔽緩衝軟 5% 到 8%，鏡頭停下後收斂得慢一些。移動物體、編輯器和耗時沒有量。
 - 時間累積會讀速度緩衝處理移動的物體，但這一點還沒量過：測試場景裡沒有會動的東西。
 - GPU 耗時還沒量。
 - SVOGI 交接：D3D12 和 Vulkan 在 SVOGI 的測試場景裡會當掉，但引擎原版的 DLL 在同一處也當，所以這兩個後端沒有驗證到。

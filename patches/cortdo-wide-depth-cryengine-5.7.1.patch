@@ -449,7 +449,7 @@ index c83283c7..46a7e56d 100644
  		eShadowFrustumRenderType_Count,
  		eShadowFrustumRenderType_First = eShadowFrustumRenderType_SunCached
 diff --git a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
-index 1a546f0f..8819f846 100644
+index 1a546f0f..1107baa6 100644
 --- a/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 +++ b/Code/CryEngine/RenderDll/Common/RendererCVars.cpp
 @@ -382,6 +382,29 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
@@ -482,7 +482,7 @@ index 1a546f0f..8819f846 100644
  
  int CRendererCVars::CV_r_dof;
  int CRendererCVars::CV_r_DofMode;
-@@ -1597,9 +1620,101 @@ void CRendererCVars::InitCVars()
+@@ -1597,9 +1620,100 @@ void CRendererCVars::InitCVars()
  	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMin", CV_r_ssdoRadiusMin, 0.04f, VF_NULL, "Min clamped SSDO radius");
  	REGISTER_CVAR3("r_ssdoRadiusMax", CV_r_ssdoRadiusMax, 0.20f, VF_NULL, "Max clamped SSDO radius");
@@ -530,8 +530,7 @@ index 1a546f0f..8819f846 100644
 +	REGISTER_CVAR3("r_ssdoCTTemporal", CV_r_ssdoCTTemporal, 1, VF_NULL,
 +	               "Accumulates r_ssdoMethod 1 and 2 over frames the way the temporal AA of the engine does: reprojected with\n"
 +	               "the camera and the velocity of moving objects, the history clipped to what the current frame allows.\n"
-+	               "For the modes without jitter: with SMAA 2TX and TSAA the anti aliasing of the engine resolves the\n"
-+	               "occlusion itself and this turns itself off\n"
++	               "Also runs next to SMAA 2TX and TSAA, the anti aliasing of the engine then works on its result\n"
 +	               "Usage: r_ssdoCTTemporal [0/1]");
 +	REGISTER_CVAR3("r_ssdoCTTemporalFrames", CV_r_ssdoCTTemporalFrames, 8, VF_NULL,
 +	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
@@ -729,7 +728,7 @@ index 37d626f5..4626dfb3 100644
  }
  
 diff --git a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
-index b30b0e9a..dfdf8608 100644
+index b30b0e9a..7af96962 100644
 --- a/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 +++ b/Code/CryEngine/RenderDll/XRenderD3D9/GraphicsPipeline/ScreenSpaceObscurance.cpp
 @@ -6,6 +6,7 @@
@@ -785,7 +784,7 @@ index b30b0e9a..dfdf8608 100644
  	{
  		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
  		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
-@@ -183,3 +195,814 @@ void CScreenSpaceObscuranceStage::Execute()
+@@ -183,3 +195,808 @@ void CScreenSpaceObscuranceStage::Execute()
  		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
  	}
  }
@@ -1087,19 +1086,13 @@ index b30b0e9a..dfdf8608 100644
 +	SRenderViewInfo viewInfo[CCamera::eEye_eCount];
 +	m_graphicsPipeline.GenerateViewInfo(viewInfo);
 +
-+	// With SMAA 2TX and TSAA the anti aliasing of the engine accumulates the image over the jittered frames, the
-+	// occlusion included. The own accumulation is for the modes without it, and stays off next to it.
-+	// The editor selects its mode with r_AntialiasingModeEditor, see CPostAAStage::Execute.
-+	uint32 aaMode = CRenderer::FX_GetAntialiasingType();
-+	if (aaMode && gcpRendD3D->IsEditorMode())
-+		aaMode = 1U << (eAT_SMAA_1X * CRenderer::CV_r_AntialiasingModeEditor);
-+	const bool bEngineTemporalAA = (aaMode & eAT_REQUIRES_SUBPIXELSHIFT_MASK) != 0;
++	// The own accumulation also runs next to the temporal anti aliasing of the engine (SMAA 2TX, TSAA), which then
++	// works on its result.
++	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && PrepareTemporalResources(width, height);
 +
-+	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoCTTemporal != 0) && !bEngineTemporalAA && PrepareTemporalResources(width, height);
-+
-+	// The sampling pattern is only animated for the own accumulation. The temporal anti aliasing of the engine doesn't
-+	// resolve it: with a resting camera an animated pattern left a flicker behind in all of its modes (measured), while
-+	// the fixed pattern is as steady as the native SSDO.
++	// The sampling pattern is only animated for the own accumulation. The temporal anti aliasing of the engine alone
++	// doesn't resolve it: with a resting camera an animated pattern left a flicker behind in all of its modes (measured),
++	// while the fixed pattern is as steady as the native SSDO.
 +	const uint32 randomSeed = bTemporal ? m_temporalFrame * 2654435761u : 0x9E3779B9u;
 +
 +	// Mips smaller than this don't contribute anything useful

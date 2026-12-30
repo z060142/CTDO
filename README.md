@@ -30,7 +30,7 @@ The occlusion buffer of the native SSDO (left) and of CORTDO (right):
 Shared by methods 1 and 2:
 
 - a 16x16 interleaved sampling pattern with two edge aware 4x4 filter passes, so it is free of visible noise without temporal anti aliasing
-- a temporal accumulation of its own (`r_ssdoCTTemporal`) for the modes without jitter, built like the temporal anti aliasing of the engine: the history is reprojected with the camera and the velocity of moving objects and clipped by the deviation of the neighborhood. With SMAA 2TX and TSAA the anti aliasing of the engine resolves the occlusion and it switches itself off
+- a temporal accumulation of its own (`r_ssdoCTTemporal`) built like the temporal anti aliasing of the engine: the history is reprojected with the camera and the velocity of moving objects and clipped by the deviation of the neighborhood. It also runs next to SMAA 2TX and TSAA, the anti aliasing of the engine then works on its result (until 2026-12-31 it switched itself off there; set `r_ssdoCTTemporal 0` for that behavior)
 - height map AO applies as with the native SSDO
 
 CORTDO adds occlusion of normal map detail (`r_ssdoCTDetail`): the mortar lines and scratches the native SSDO shows are kept. CORTAO stays the plain port and does not have it.
@@ -189,7 +189,7 @@ To try it on a binary installation of the engine, copy `Cry3DEngine.dll` and the
 | `r_ssdoCTWideDepth` | 0 | depth around the screen for methods 1 and 2, needs a sun with shadows. 1 near layer (twice the extent of the screen), 2 adds the far layer (1.25 times) |
 | `r_ssdoCTWideDepthResolution` | 1024 | resolution of each layer |
 | `r_ssdoCTWideDepthNearDistance`, `r_ssdoCTWideDepthFarDistance` | 0, 0 | how far the near and the far layer draw (meters). 0 is automatic: about ten times `r_ssdoCTRadius` for the near layer, four times that for the far layer |
-| `r_ssdoCTTemporal` | 1 | temporal accumulation of its own, switches itself off with SMAA 2TX and TSAA |
+| `r_ssdoCTTemporal` | 1 | temporal accumulation of its own, also runs next to SMAA 2TX and TSAA |
 | `r_ssdoCTTemporalFrames` | 8 | length of the accumulation in frames |
 | `r_ssdoCTDetail` | 2 | occlusion of normal map detail, CORTDO only. 1 is the analytic amount, 0 off, 3 is about what the native SSDO shows |
 | `r_ssdoCTOverlap` | 2 | overlap correction of CORTDO: 0 none, 1 per occluder, 2 global |
@@ -230,6 +230,7 @@ uv run Tools/SSDOEval/cornell_box.py play  --engine <binary engine> # starts the
 
 - Only run on DX11. DX12 and Vulkan compile but were not executed.
 - Measured in the game launcher without anti aliasing. With TSAA and the own accumulation off, CORTAO and CORTDO flicker slightly more than the native SSDO on fine geometry in one game level; the cause has not been looked into.
+- The own accumulation next to SMAA 2TX and TSAA was measured in Sponza only (section 10.13 of the design document): the lit image shows no difference worth mentioning either way, the occlusion buffer is 5 to 8 percent softer and takes longer to settle after a camera move. Moving objects, the editor and the cost were not measured.
 - The temporal accumulation reads the velocity buffer for moving objects, but that has not been measured: the test scene has none.
 - GPU cost has not been measured.
 - SVOGI hand-over: D3D12 and Vulkan crash in the SVOGI test scene, but so do the stock DLLs of the engine at the same place, so it could not be verified on these two back ends.
